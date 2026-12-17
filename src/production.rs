@@ -31,7 +31,7 @@ fn required(value: Option<&str>) -> Result<&str, ApiError> {
 fn decimal(value: &Option<String>) -> Result<Option<Decimal>, ApiError> {
     match value {
         None => Ok(None),
-        Some(s) => { let v = s.parse::<Decimal>().map_err(|_| (StatusCode::BAD_REQUEST, "数値を確認してください"))?; if v.is_sign_negative() { return Err((StatusCode::BAD_REQUEST, "数値は 0 以上を入力してください")); } Ok(Some(v)) }
+        Some(s) => { let v = s.parse::<Decimal>().or_else(|_| Decimal::from_scientific(s)).map_err(|_| (StatusCode::BAD_REQUEST, "数値を確認してください"))?; if v.is_sign_negative() { return Err((StatusCode::BAD_REQUEST, "数値は 0 以上を入力してください")); } Ok(Some(v)) }
     }
 }
 /// 画面ごとに必要なライン・工程・機種の検索候補を返す。
@@ -78,7 +78,7 @@ pub async fn save_lead_setting(State(state): State<AppState>, headers: HeaderMap
         let product = raw.unwrap_or_default().checked_mul(factor.unwrap_or_default()).ok_or((StatusCode::BAD_REQUEST, "数値が大きすぎます"))?;
         cumulative = cumulative.checked_add(product).ok_or((StatusCode::BAD_REQUEST, "数値が大きすぎます"))?;
         let days = cumulative / Decimal::from(24);
-        sqlx::query("INSERT INTO pd_time_chart (line_id,sb_id,pd_id,op_id,op_raw_process_time_hour,x_factor,product_last_day,update_time,update_usr_id) VALUES (?,?,?,?,?,?,?,CURRENT_TIMESTAMP,?) ON DUPLICATE KEY UPDATE op_raw_process_time_hour=VALUES(op_raw_process_time_hour),x_factor=VALUES(x_factor),product_last_day=VALUES(product_last_day),update_time=CURRENT_TIMESTAMP,update_usr_id=VALUES(update_usr_id)")
+        sqlx::query("INSERT INTO pd_time_chart (line_id,sb_id,pd_id,op_id,op_raw_process_time_hour,x_factor,product_last_day,update_time,update_usr_id) VALUES (?,?,?,?,?,?,?,TIMESTAMPADD(HOUR,9,UTC_TIMESTAMP()),?) ON DUPLICATE KEY UPDATE op_raw_process_time_hour=VALUES(op_raw_process_time_hour),x_factor=VALUES(x_factor),product_last_day=VALUES(product_last_day),update_time=TIMESTAMPADD(HOUR,9,UTC_TIMESTAMP()),update_usr_id=VALUES(update_usr_id)")
             .bind(line).bind(sb).bind(pd).bind(&row.op_id).bind(raw).bind(factor).bind(days).bind(&user).execute(&mut *tx).await.map_err(db_error)?;
     }
     tx.commit().await.map_err(db_error)?; Ok(StatusCode::NO_CONTENT)
@@ -118,7 +118,7 @@ pub async fn save_forecast(State(state): State<AppState>, headers: HeaderMap, Js
         }
         if current != row.original_months { return Err((StatusCode::CONFLICT, "投入数が他で更新されました。再検索してください")); }
         sqlx::query("DELETE FROM wf_forecast WHERE line_id=? AND sb_id=? AND pd_id=? AND month BETWEEN 1 AND 12").bind(line).bind(sb).bind(&row.pd_id).execute(&mut *tx).await.map_err(db_error)?;
-        for (month, value) in MONTHS.iter().zip(&row.months) { if let Some(value) = value { sqlx::query("INSERT INTO wf_forecast (line_id,sb_id,pd_id,month,wf_input,update_time,update_usr_id) VALUES (?,?,?,?,?,CURRENT_TIMESTAMP,?)").bind(line).bind(sb).bind(&row.pd_id).bind(month).bind(value).bind(&user).execute(&mut *tx).await.map_err(db_error)?; } }
+        for (month, value) in MONTHS.iter().zip(&row.months) { if let Some(value) = value { sqlx::query("INSERT INTO wf_forecast (line_id,sb_id,pd_id,month,wf_input,update_time,update_usr_id) VALUES (?,?,?,?,?,TIMESTAMPADD(HOUR,9,UTC_TIMESTAMP()),?)").bind(line).bind(sb).bind(&row.pd_id).bind(month).bind(value).bind(&user).execute(&mut *tx).await.map_err(db_error)?; } }
     }
     tx.commit().await.map_err(db_error)?; Ok(StatusCode::NO_CONTENT)
 }
@@ -129,6 +129,7 @@ mod tests {
     #[test]
     fn decimal_input_validation() {
         assert_eq!(decimal(&Some("1.25".into())).unwrap(), Some("1.25".parse().unwrap()));
+        assert_eq!(decimal(&Some("1e-7".into())).unwrap(), Some("0.0000001".parse().unwrap()));
         assert!(decimal(&Some("-1".into())).is_err());
         assert!(decimal(&Some("abc".into())).is_err());
         assert_eq!(decimal(&None).unwrap(), None);

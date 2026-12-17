@@ -4,3 +4,46 @@
 :root .table-wrap input[type=number]{width:110px;min-width:90px;margin:0;height:36px}
 .app-layout main{margin:0 auto}
 .home-hero{position:relative;display:flex;align-items:center;justify-content:space-between;overflow:hidden;min-height:225px;padding:36px 42px;border-radius:12px;background:#183a54;color:#fff}.home-hero h1{font-size:32px;margin:12px 0}.home-eyebrow{color:#9ed6df;font-size:10px;letter-spacing:.17em;font-weight:750}.home-description{color:#d1e2ea;font-size:14px}.home-user{margin-top:26px;color:#fff;font-size:13px;font-weight:600}.home-separator{color:#6f9eae;margin:0 8px}.home-mark{display:grid;grid-template-columns:repeat(2,48px);gap:8px;transform:rotate(-10deg);margin-right:20px;opacity:.7}.home-mark span{height:48px;border:1px solid #9ed6df;border-radius:10px;background:#ffffff12}.home-mark span:nth-child(2),.home-mark span:nth-child(3){background:#82cad055}.home-heading{margin:35px 0 20px}.home-heading h2{font-size:21px;margin:5px 0}.home-heading p:last-child{font-size:13px}.home-sections{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}.home-card{background:#fff;border:1px solid #e0e8ef;border-radius:10px;padding:24px;box-shadow:0 3px 14px #203a4e0a}.home-card h3{font-size:16px;margin:0 0 7px;color:#1c3c53}.home-card p{font-size:13px}.home-links{display:grid;gap:0;margin-top:18px;border-top:1px solid #edf2f5}.home-links a{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 2px;border-bottom:1px solid #edf2f5;color:#236c84;text-decoration:none;font-size:13px;font-weight:650}.home-links a:hover{text-decoration:underline}.home-links a:focus-visible{outline:2px solid #176c89;outline-offset:3px}.home-links a span{font-size:17px;color:#75a3af}@media(max-width:600px){.home-hero{padding:28px;min-height:200px}.home-hero h1{font-size:26px}.home-mark{display:none}.home-sections{grid-template-columns:1fr}}
+/* メニュー、検索条件、結果を独立した領域として表示する。 */
+.app-layout main{min-width:0}
+.filter-panel{border-top:3px solid #397d99}
+.results{border-top:3px solid #90aab9}
+.results .table-wrap{max-height:55vh;overflow:auto}
+.results thead th{position:sticky;top:0;z-index:1}
+.table-wrap:focus-visible{outline:2px solid #176c89;outline-offset:2px}
+@media(min-width:801px){.app-layout aside{position:sticky;top:0;align-self:start;max-height:100vh;overflow-y:auto}}
+@media(max-width:800px){.results .table-wrap{max-height:none}}
+/* 検索条件の高さを抑え、検索結果を広く表示する。 */
+.filter-panel{padding:14px 18px;margin-bottom:12px}
+.filter-panel h2{margin-bottom:10px}
+.filter-panel form{gap:10px 14px}
+.filter-panel input:not([type=file]),.filter-panel select{height:36px;margin-top:4px;padding:6px 8px}
+.filter-panel button{padding:8px 16px}
+.filter-panel .excel-controls,.filter-panel .unit-price-upload{margin-top:10px}
+.filter-panel .excel-hint,.filter-panel .unit-price-hint{margin-top:6px}
+.filter-panel .status-text:not(:empty){margin-top:8px}
+.unit-price-upload{display:block;margin-top:18px;max-width:440px}.unit-price-upload input{height:auto}.unit-price-hint{font-size:13px;margin-top:10px}#unit-price-message{font-size:13px;margin-top:10px}
+.excel-controls{display:flex;align-items:end;gap:16px;margin-top:16px;flex-wrap:wrap}.excel-controls label{max-width:440px}.excel-controls input{height:auto}.excel-hint{font-size:13px;margin-top:8px}
+/* 件数、検索中、保存結果などの表示を全画面で統一する。 */
+.app-layout .status-text{font-family:inherit;font-size:13px;font-weight:400;line-height:1.6;color:#65778a}
+/* 画面の見出しを一行にまとめ、一覧に使える高さを確保する。 */
+.app-layout main{padding-top:20px;padding-bottom:24px}
+.intro{margin-bottom:12px}
+.intro>div{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 16px}
+.intro .eyebrow{display:none}
+.intro h1{font-size:24px;margin:0}
+.intro p:not(.eyebrow){font-size:13px}
+.results .table-wrap{max-height:65vh}
+@media(max-width:800px){.results .table-wrap{max-height:none}}
+/* 数量・金額・時間などを右揃えにし、ID やコードは左揃えのままにする。 */
+input[type=number],.numeric,
+.numeric-lead-list td:nth-child(6),
+.numeric-lead-setting td:is(:nth-child(1),:nth-child(3),:nth-child(4),:nth-child(5)),
+.numeric-forecast td:nth-child(n+4),
+.numeric-recipe-material td:is(:nth-child(1),:nth-child(3)),
+.numeric-recipe-power td,
+.numeric-wp-power td:is(:nth-child(1),:nth-child(4)),
+.numeric-unit-price td:is(:nth-child(1),:nth-child(4)),
+.numeric-menu td:nth-child(5){text-align:right}
+.numeric-product-cost td:first-child,.numeric-product-cost td:nth-child(n+6){text-align:right}
+.cost-summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px;margin-bottom:12px}.cost-summary-card{background:#fff;border:1px solid #e0e8ef;border-radius:8px;padding:12px 14px}.cost-summary-card span{display:block;color:#65778a;font-size:12px}.cost-summary-card strong{display:block;margin-top:5px;font-size:17px;color:#183a54;overflow-wrap:anywhere}.cost-summary-card.numeric strong{text-align:right;font-variant-numeric:tabular-nums}

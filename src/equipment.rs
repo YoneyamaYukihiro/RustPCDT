@@ -151,6 +151,21 @@ pub async fn save_recipe(State(state): State<AppState>, headers: HeaderMap, Json
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn wp_search_accepts_empty_and_selected_use_flag() {
+        for (query, expected) in [
+            ("/api/wp?line_id=&sb_id=&use_flag=&offset=0", None),
+            ("/api/wp?offset=0", None),
+            ("/api/wp?use_flag=0", Some(0)),
+            ("/api/wp?use_flag=1", Some(1)),
+        ] {
+            let uri = query.parse().unwrap();
+            let Query(filter) = Query::<WpFilter>::try_from_uri(&uri).unwrap();
+            assert_eq!(filter.use_flag, expected);
+        }
+        let uri = "/api/wp?use_flag=invalid".parse().unwrap();
+        assert!(Query::<WpFilter>::try_from_uri(&uri).is_err());
+    }
     #[tokio::test]
     #[ignore = "開発用 MySQL が必要です"]
     async fn equipment_and_recipe_read_queries() {
@@ -164,6 +179,11 @@ mod tests {
             let mut headers = HeaderMap::new(); headers.insert(header::COOKIE, HeaderValue::from_str(cookie).unwrap());
             if page == "WpMaster" {
                 assert!(!wp_choices(State(state.clone()), headers.clone()).await.unwrap().0.is_empty());
+                for query in ["/api/wp?line_id=&sb_id=&use_flag=&offset=0", "/api/wp?use_flag=0", "/api/wp?use_flag=1"] {
+                    let uri = query.parse().unwrap();
+                    let filter = Query::<WpFilter>::try_from_uri(&uri).unwrap();
+                    let _ = list_wp(State(state.clone()), headers.clone(), filter).await.unwrap();
+                }
                 let id: String = sqlx::query_scalar("SELECT wp_id FROM wp WHERE line_id IS NOT NULL LIMIT 1").fetch_one(&state.pool).await.unwrap();
                 let _ = wp_detail(State(state.clone()), headers, Path(id.clone())).await.unwrap();
                 let mut tx = state.pool.begin().await.unwrap(); let _ = read_wp(&mut tx, &id, true).await.unwrap(); tx.rollback().await.unwrap();
@@ -207,7 +227,23 @@ mod tests {
 }
 
 #[derive(Debug, Default, Deserialize)]
-pub(super) struct WpFilter { line_id: Option<String>, sb_id: Option<String>, use_flag: Option<i32>, offset: Option<u32> }
+pub(super) struct WpFilter {
+    line_id: Option<String>,
+    sb_id: Option<String>,
+    #[serde(default, deserialize_with = "deserialize_optional_use_flag")]
+    use_flag: Option<i32>,
+    offset: Option<u32>,
+}
+
+// 「すべて」の空文字を条件なしとして扱い、数値以外は従来どおり拒否する。
+fn deserialize_optional_use_flag<'de, D>(deserializer: D) -> Result<Option<i32>, D::Error>
+where D: serde::Deserializer<'de> {
+    let value = Option::<String>::deserialize(deserializer)?;
+    match value.as_deref() {
+        None | Some("") => Ok(None),
+        Some(value) => value.parse().map(Some).map_err(serde::de::Error::custom),
+    }
+}
 #[derive(Debug, Serialize, sqlx::FromRow)]
 struct Wp { wp_id: String, wp_name: Option<String>, wp_pj_name: Option<String>, line_id: Option<String>, sb_id: Option<String>, wp_category: Option<String>, sub_wp_category: Option<String>, op_area: Option<String>, use_flag: Option<i64> }
 #[derive(Serialize)]

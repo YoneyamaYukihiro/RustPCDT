@@ -32,8 +32,9 @@ costForm.addEventListener('submit', async event => {
   try {
     const response = await fetch('/api/cost/' + (page === 'WpMainteBudget' ? 'maintenance' : 'material') + '?' + params); if (!response.ok) throw new Error(await response.text()); const data = await response.json(); if (request !== costRequest) return;
     const columns = page === 'WpMainteBudget' ? [['装置ID','wp_id'],['装置名','wp_name'],['エリア','op_area'],['周期コスト（円/月）','work_cycle_cost'],['集積コスト（円/月）','recipe_accumulate_cost'],['保守合計（円/月）','total_cost']] : [['材料カテゴリ','material_category'],['部品コード','prts_cd'],['材料名','material_name'],['単価','material_uc'],['単位','unit'],['使用量','use_value'],['WF数','wf_input'],['材料コスト','material_cost']];
+    const numericColumns = new Set(['material_uc','use_value','wf_input','material_cost','work_cycle_cost','recipe_accumulate_cost','total_cost']);
     for (const [label] of columns) { const th = document.createElement('th'); th.textContent = label; costHeader.append(th); }
-    for (const row of data) { const tr = document.createElement('tr'); for (const [,key] of columns) cell(tr,row[key]); costRows.append(tr); }
+    for (const row of data) { const tr = document.createElement('tr'); for (const [,key] of columns) { const td = cell(tr,row[key]); if (numericColumns.has(key)) td.classList.add('numeric'); } costRows.append(tr); }
     costMessage.textContent = data.length ? `${data.length} 件` : '該当するデータはありません。';
   } catch (error) { if (request === costRequest) costMessage.textContent = error.message || '集計できませんでした。'; }
 });

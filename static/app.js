@@ -14,8 +14,8 @@ let offset = 0, requestId = 0, activeFilters = new URLSearchParams(), currentIde
 const homeGroups = [
   { title: '製造設定', description: 'リードタイムや投入数を管理します。', paths: ['leadtimelist','leadtimesetting','wfforecastmaster'] },
   { title: '装置設定', description: '装置とレシピの情報を確認します。', paths: ['wpmaster','recipesetting'] },
-  { title: 'コスト集計', description: '材料と装置メンテナンスのコストを集計します。', paths: ['materialcostbudget','materialcostresult','wpmaintebudget'] },
-  { title: 'マスタ管理', description: 'ユーザー、ロール、メニューを管理します。', paths: ['usermaster','rolemaster','menumaster','rolemenumaster'] }
+  { title: 'コスト集計', description: '機種、材料、装置のコストを集計します。', paths: ['costpd','materialcostbudget','materialcostresult','wpmaintebudget'] },
+  { title: 'マスタ管理', description: '単価、ユーザー、ロール、メニューを管理します。', paths: ['paymentucplusmaster','usermaster','rolemaster','menumaster','rolemenumaster'] }
 ];
 const supportedPages = new Set(homeGroups.flatMap(group => group.paths));
 function showLogin() {
@@ -76,15 +76,17 @@ function showApp(identity) {
   document.querySelector('#user-name').textContent = identity.user.user_name;
   renderMenu(identity.menus);
   renderHome(identity);
-  openPage('home');
+  openPage(identity.menus.some(menu => (menu.path || '').replace(/^\/+|\/+$/g, '').toLowerCase() === 'costpd') ? 'costpd' : 'home');
 }
 function openPage(path) {
+  // SPA の画面切替は URL 遷移を伴わないため、画面表示をサーバーに通知する。
+  fetch('/api/page-view', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({page:path})}).catch(() => {});
   document.querySelector('#no-page').hidden = true;
   document.querySelector('#home-view').hidden = path !== 'home';
-  for (const [id, name] of [['wp-view','wpmaster'], ['role-view','rolemaster'], ['user-view','usermaster'], ['menu-view','menumaster'], ['role-menu-view','rolemenumaster'], ['lead-list-view','leadtimelist'], ['lead-setting-view','leadtimesetting'], ['forecast-view','wfforecastmaster'], ['recipe-view','recipesetting']]) document.getElementById(id).hidden = path !== name;
+  for (const [id, name] of [['wp-view','wpmaster'], ['role-view','rolemaster'], ['user-view','usermaster'], ['menu-view','menumaster'], ['role-menu-view','rolemenumaster'], ['lead-list-view','leadtimelist'], ['lead-setting-view','leadtimesetting'], ['forecast-view','wfforecastmaster'], ['recipe-view','recipesetting'], ['unit-price-view','paymentucplusmaster'], ['product-cost-view','costpd']]) document.getElementById(id).hidden = path !== name;
   document.querySelector('#cost-view').hidden = !['materialcostbudget','materialcostresult','wpmaintebudget'].includes(path);
   if (path === 'home') return;
-  if (path === 'wpmaster') { form.reset(); openWp(); } else if (path === 'rolemaster') { resetRole(); loadRoles(); } else if (path === 'usermaster') { resetUser(); loadUsers(); } else if (path === 'menumaster') { resetMenu(); loadMenus(); } else if (path === 'rolemenumaster') loadRoleMenus(); else if (path === 'recipesetting') openRecipe(); else if (['materialcostbudget','materialcostresult','wpmaintebudget'].includes(path)) openCost(path); else openProduction(path);
+  if (path === 'costpd') openProductCost(); else if (path === 'wpmaster') { form.reset(); openWp(); } else if (path === 'paymentucplusmaster') openUnitPrice(); else if (path === 'rolemaster') { resetRole(); loadRoles(); } else if (path === 'usermaster') { resetUser(); loadUsers(); } else if (path === 'menumaster') { resetMenu(); loadMenus(); } else if (path === 'rolemenumaster') loadRoleMenus(); else if (path === 'recipesetting') openRecipe(); else if (['materialcostbudget','materialcostresult','wpmaintebudget'].includes(path)) openCost(path); else openProduction(path);
 }
 const menuForm = document.querySelector('#menu-form'), menuRows = document.querySelector('#menu-rows'), menuMessage = document.querySelector('#menu-message'), menuDelete = document.querySelector('#menu-delete');
 let editingMenu = null, availableMenus = [];
@@ -223,7 +225,7 @@ async function search() {
       for (const [key, value] of Object.entries({line_id:item.line_id, sb_id:item.sb_id, wp_id:item.wp_id, wp_name:item.wp_name, wp_pj_name:item.wp_pj_name, wp_category:item.wp_category, op_area:item.op_area, sub_wp_category:item.sub_wp_category, use_flag:item.use_flag === 1 ? '使用' : item.use_flag === 0 ? '未使用' : item.use_flag})) {
         const td = document.createElement('td');
         if (wpBatchMode && ['wp_pj_name','wp_category','op_area'].includes(key)) { const input = document.createElement('input'); input.name = key; input.value = value ?? ''; input.required = true; td.append(input); }
-        else td.textContent = key === 'line_id' ? (lineNames[value] || value || '—') : (value ?? '—'); tr.append(td);
+        else td.textContent = key === 'line_id' ? (lineNames[value] || value || '—') : key === 'sb_id' ? (processNames[value] || value || '—') : (value ?? '—'); tr.append(td);
       }
       const td = document.createElement('td'), button = document.createElement('button'); button.type = 'button'; button.className = 'secondary'; button.textContent = '詳細'; button.disabled = wpBatchMode; button.addEventListener('click', () => selectWp(item.wp_id)); td.append(button); tr.append(td);
       rows.append(tr);
@@ -245,7 +247,11 @@ document.querySelector('#logout').addEventListener('click', async () => {
   try { const response = await fetch('/api/logout', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }); if (!response.ok) throw new Error(); showLogin(); }
   catch { alert('ログアウトできませんでした。もう一度お試しください。'); }
 });
-form.addEventListener('submit', event => { event.preventDefault(); offset = 0; activeFilters = new URLSearchParams(new FormData(form)); search(); });
+form.addEventListener('submit', event => {
+  event.preventDefault(); offset = 0; activeFilters = new URLSearchParams();
+  for (const [key, value] of new FormData(form)) if (value !== '') activeFilters.append(key, value);
+  search();
+});
 form.addEventListener('reset', () => { offset = 0; activeFilters = new URLSearchParams(); search(); });
 prev.addEventListener('click', () => { offset = Math.max(0, offset - 100); search(); });
 next.addEventListener('click', () => { offset += 100; search(); });
