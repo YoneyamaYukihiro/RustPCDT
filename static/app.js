@@ -76,7 +76,7 @@ function showApp(identity) {
   document.querySelector('#user-name').textContent = identity.user.user_name;
   renderMenu(identity.menus);
   renderHome(identity);
-  openPage(identity.menus.some(menu => (menu.path || '').replace(/^\/+|\/+$/g, '').toLowerCase() === 'costpd') ? 'costpd' : 'home');
+  openPage('home');
 }
 function openPage(path) {
   // SPA の画面切替は URL 遷移を伴わないため、画面表示をサーバーに通知する。

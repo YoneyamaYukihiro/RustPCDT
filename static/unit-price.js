@@ -24,7 +24,7 @@ async function searchUnitPrices() {
     const response = await fetch('/api/unit-prices');
     if (!response.ok) throw new Error(await response.text());
     const rows = await response.json();
-    if (request !== unitPriceRequest) return;
+    if (request !== unitPriceRequest) return false;
     unitPriceRows.replaceChildren();
     rows.forEach((row, index) => {
       const tr = document.createElement('tr');
@@ -35,7 +35,8 @@ async function searchUnitPrices() {
     });
     unitPriceHasRows = rows.length > 0; unitPriceCount.textContent = `${rows.length} 件`;
     unitPriceMessage.textContent = rows.length ? '' : '単価データはありません。';
-  } catch (error) { if (request === unitPriceRequest) { unitPriceHasRows = false; unitPriceMessage.textContent = error.message || '検索に失敗しました。'; } }
+    return true;
+  } catch (error) { if (request === unitPriceRequest) { unitPriceHasRows = false; unitPriceMessage.textContent = error.message || '検索に失敗しました。'; } return false; }
   finally { if (request === unitPriceRequest) { unitPriceBusy = false; unitPriceControls(); } }
 }
 unitPriceSearch.addEventListener('click', searchUnitPrices);
@@ -63,7 +64,12 @@ unitPriceFile.addEventListener('change', async () => {
     const preview = await send('/api/unit-prices/preview');
     if (!confirm(`Excel の ${preview.count} 件で、現在の単価データを全件置き換えます。\nこの操作を実行しますか？`)) { unitPriceMessage.textContent = '取込をキャンセルしました。'; return; }
     const result = await send('/api/unit-prices/import');
-    await searchUnitPrices(); unitPriceMessage.textContent = `${result.count} 件を取り込みました。`;
+    const refreshed = await searchUnitPrices();
+    if (!refreshed) {
+      unitPriceMessage.textContent = `${result.count} 件を取り込みましたが、一覧の再取得に失敗しました。${unitPriceMessage.textContent}`;
+    } else {
+      unitPriceMessage.textContent = `${result.count} 件を取り込みました。`;
+    }
   } catch (error) { unitPriceMessage.textContent = error.message || 'Excel の取込に失敗しました。'; }
   finally { unitPriceFile.value = ''; unitPriceBusy = false; unitPriceControls(); }
 });
