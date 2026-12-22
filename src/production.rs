@@ -37,9 +37,9 @@ fn decimal(value: &Option<String>) -> Result<Option<Decimal>, ApiError> {
 /// 画面ごとに必要なライン・工程・機種の検索候補を返す。
 pub async fn choices(State(state): State<AppState>, headers: HeaderMap, Query(filter): Query<Filter>) -> Result<Json<Vec<Choice>>, ApiError> {
     let page = required(filter.page.as_deref())?;
-    if !["LeadTimeList", "LeadTimeSetting", "WfForecastMaster"].contains(&page) { return Err((StatusCode::BAD_REQUEST, "対象画面が正しくありません")); }
+    if !["LeadTimeList", "LeadTimeSetting", "WfForecastMaster", "OpProcessTime", "PdRawProcessTime"].contains(&page) { return Err((StatusCode::BAD_REQUEST, "対象画面が正しくありません")); }
     authorize(&state, &headers, page, false).await?;
-    let table = if page == "LeadTimeSetting" { "pd_traveler_plus" } else { "pd" };
+    let table = if ["LeadTimeSetting", "OpProcessTime", "PdRawProcessTime"].contains(&page) { "pd_traveler_plus" } else { "pd" };
     let sql = format!("SELECT DISTINCT line_id, sb_id, pd_id FROM {table} WHERE line_id IS NOT NULL AND sb_id IS NOT NULL AND pd_id IS NOT NULL {} ORDER BY line_id, sb_id, pd_id", if table == "pd" { "AND use_flag = 1" } else { "" });
     Ok(Json(sqlx::query_as::<_, Choice>(&sql).fetch_all(&state.pool).await.map_err(db_error)?))
 }

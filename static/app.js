@@ -12,7 +12,7 @@ const loginForm = document.querySelector('#login-form');
 const loginError = document.querySelector('#login-error');
 let offset = 0, requestId = 0, activeFilters = new URLSearchParams(), currentIdentity = null, editingRole = null;
 const homeGroups = [
-  { title: '製造設定', description: 'リードタイムや投入数を管理します。', paths: ['leadtimelist','leadtimesetting','wfforecastmaster'] },
+  { title: '製造設定', description: '処理時間、リードタイムや投入数を確認します。', paths: ['production-gantt','opprocesstime','wpprocesstime','pdrawprocesstime','leadtimelist','leadtimesetting','wfforecastmaster'] },
   { title: '装置設定', description: '装置とレシピの情報を確認します。', paths: ['wpmaster','recipesetting'] },
   { title: 'コスト集計', description: '機種、材料、装置のコストを集計します。', paths: ['costpd','materialcostbudget','materialcostresult','wpmaintebudget'] },
   { title: 'マスタ管理', description: '単価、ユーザー、ロール、メニューを管理します。', paths: ['paymentucplusmaster','usermaster','rolemaster','menumaster','rolemenumaster'] }
@@ -42,6 +42,7 @@ function renderMenu(menus) {
     if (enabled && !children.length) { label.href = '#'+path; label.addEventListener('click', event => { event.preventDefault(); openPage(path); }); }
     else if (!children.length) { label.className = 'unavailable'; label.title = '移植準備中'; label.append('（準備中）'); }
     item.append(label); container.append(item);
+    if (path === 'production-gantt' && enabled && !children.length) { const equipment = document.createElement('a'); equipment.href = '#equipment-gantt'; equipment.textContent = '装置ガントチャート'; equipment.addEventListener('click', event => { event.preventDefault(); openPage('equipment-gantt'); }); container.append(equipment); }
     for (const child of children) add(child, item);
   }
   for (const menu of menus) if (!menu.parent_menu_id || !ids.has(menu.parent_menu_id)) add(menu, nav);
@@ -66,6 +67,7 @@ function renderHome(identity) {
       const arrow = document.createElement('span'); arrow.textContent = '→'; arrow.setAttribute('aria-hidden', 'true'); link.append(arrow);
       link.addEventListener('click', event => { event.preventDefault(); openPage(path); }); links.append(link);
     }
+    if (available.some(menu => menu.path.replace(/^\/+|\/+$/g, '').toLowerCase() === 'production-gantt')) { const link=document.createElement('a'); link.href='#equipment-gantt'; link.textContent='装置ガントチャート'; const arrow=document.createElement('span'); arrow.textContent='→'; arrow.setAttribute('aria-hidden','true'); link.append(arrow); link.addEventListener('click',event=>{event.preventDefault();openPage('equipment-gantt');}); links.append(link); }
     section.append(title, description, links); sections.append(section);
   }
   document.querySelector('#home-empty').hidden = sections.children.length !== 0;
@@ -85,12 +87,17 @@ function openPage(path) {
   document.querySelector('#home-view').hidden = path !== 'home';
   for (const [id, name] of [['wp-view','wpmaster'], ['role-view','rolemaster'], ['user-view','usermaster'], ['menu-view','menumaster'], ['role-menu-view','rolemenumaster'], ['lead-list-view','leadtimelist'], ['lead-setting-view','leadtimesetting'], ['forecast-view','wfforecastmaster'], ['recipe-view','recipesetting'], ['unit-price-view','paymentucplusmaster'], ['product-cost-view','costpd']]) document.getElementById(id).hidden = path !== name;
   document.querySelector('#cost-view').hidden = !['materialcostbudget','materialcostresult','wpmaintebudget'].includes(path);
+  document.querySelector('#op-process-view').hidden = path !== 'opprocesstime';
+  document.querySelector('#wp-process-view').hidden = path !== 'wpprocesstime';
+  document.querySelector('#pd-process-view').hidden = path !== 'pdrawprocesstime';
+  document.querySelector('#gantt-view').hidden = path !== 'production-gantt';
+  document.querySelector('#equipment-gantt-view').hidden = path !== 'equipment-gantt';
   if (path === 'home') return;
-  if (path === 'costpd') openProductCost(); else if (path === 'wpmaster') { form.reset(); openWp(); } else if (path === 'paymentucplusmaster') openUnitPrice(); else if (path === 'rolemaster') { resetRole(); loadRoles(); } else if (path === 'usermaster') { resetUser(); loadUsers(); } else if (path === 'menumaster') { resetMenu(); loadMenus(); } else if (path === 'rolemenumaster') loadRoleMenus(); else if (path === 'recipesetting') openRecipe(); else if (['materialcostbudget','materialcostresult','wpmaintebudget'].includes(path)) openCost(path); else openProduction(path);
+  if (path === 'equipment-gantt') openEquipmentGantt(); else if (path === 'production-gantt') openGantt(); else if (path === 'pdrawprocesstime') openPdProcess(); else if (path === 'wpprocesstime') openWpProcess(); else if (path === 'opprocesstime') openOpProcess(); else if (path === 'costpd') openProductCost(); else if (path === 'wpmaster') { form.reset(); openWp(); } else if (path === 'paymentucplusmaster') openUnitPrice(); else if (path === 'rolemaster') { resetRole(); loadRoles(); } else if (path === 'usermaster') { resetUser(); loadUsers(); } else if (path === 'menumaster') { resetMenu(); loadMenus(); } else if (path === 'rolemenumaster') loadRoleMenus(); else if (path === 'recipesetting') openRecipe(); else if (['materialcostbudget','materialcostresult','wpmaintebudget'].includes(path)) openCost(path); else openProduction(path);
 }
 const menuForm = document.querySelector('#menu-form'), menuRows = document.querySelector('#menu-rows'), menuMessage = document.querySelector('#menu-message'), menuDelete = document.querySelector('#menu-delete');
 let editingMenu = null, availableMenus = [];
-function resetMenu() { editingMenu = null; menuForm.reset(); menuForm.elements.menu_id.disabled = false; menuDelete.hidden = true; menuMessage.textContent = ''; }
+function resetMenu() { menuForm.querySelector('button[type=submit]').textContent = '登録'; editingMenu = null; menuForm.reset(); menuForm.elements.menu_id.disabled = false; menuDelete.hidden = true; menuMessage.textContent = ''; }
 async function loadMenus() {
   menuRows.replaceChildren();
   try {
@@ -101,7 +108,7 @@ async function loadMenus() {
       const tr = document.createElement('tr');
       for (const value of [m.menu_id, m.menu_name, m.path, m.icon, m.sort_order, m.is_group ? 'グループ' : '通常', m.parent_menu_id]) { const td = document.createElement('td'); td.textContent = value ?? '—'; tr.append(td); }
       const td = document.createElement('td'), button = document.createElement('button'); button.type = 'button'; button.className = 'secondary'; button.textContent = '選択';
-      button.addEventListener('click', () => { editingMenu = m.menu_id; for (const key of ['menu_id','menu_name','path','icon','sort_order','is_group','parent_menu_id']) menuForm.elements[key].value = m[key] ?? ''; menuForm.elements.menu_id.disabled = true; menuDelete.hidden = currentIdentity.user.save_authority_flag !== 1; menuMessage.textContent = ''; });
+      button.addEventListener('click', () => { editingMenu = m.menu_id; menuForm.querySelector('button[type=submit]').textContent = '更新'; for (const key of ['menu_id','menu_name','path','icon','sort_order','is_group','parent_menu_id']) menuForm.elements[key].value = m[key] ?? ''; menuForm.elements.menu_id.disabled = true; menuDelete.hidden = currentIdentity.user.save_authority_flag !== 1; menuMessage.textContent = ''; });
       td.append(button); tr.append(td); menuRows.append(tr);
     }
     menuForm.querySelector('button[type=submit]').disabled = currentIdentity.user.save_authority_flag !== 1;
@@ -151,7 +158,7 @@ roleMenuForm.addEventListener('submit', async event => {
 });
 const userForm = document.querySelector('#user-form'), userRows = document.querySelector('#user-rows'), userMessage = document.querySelector('#user-message'), userDelete = document.querySelector('#user-delete');
 let editingUser = null;
-function resetUser() { editingUser = null; userForm.reset(); userForm.elements.user_id.disabled = false; userDelete.hidden = true; userMessage.textContent = ''; }
+function resetUser() { userForm.querySelector('button[type=submit]').textContent = '登録'; editingUser = null; userForm.reset(); userForm.elements.user_id.disabled = false; userDelete.hidden = true; userMessage.textContent = ''; }
 async function loadUsers() {
   userRows.replaceChildren();
   try {
@@ -164,7 +171,7 @@ async function loadUsers() {
       const tr = document.createElement('tr');
       for (const value of [user.user_id, user.user_name, user.department, user.role_name]) { const td = document.createElement('td'); td.textContent = value ?? '—'; tr.append(td); }
       const td = document.createElement('td'), button = document.createElement('button'); button.type = 'button'; button.className = 'secondary'; button.textContent = '選択';
-      button.addEventListener('click', () => { editingUser = user.user_id; for (const key of ['user_id', 'user_name', 'department', 'role_name']) userForm.elements[key].value = user[key] || ''; userForm.elements.user_id.disabled = true; userDelete.hidden = currentIdentity.user.save_authority_flag !== 1; userMessage.textContent = ''; });
+      button.addEventListener('click', () => { editingUser = user.user_id; userForm.querySelector('button[type=submit]').textContent = '更新'; for (const key of ['user_id', 'user_name', 'department', 'role_name']) userForm.elements[key].value = user[key] || ''; userForm.elements.user_id.disabled = true; userDelete.hidden = currentIdentity.user.save_authority_flag !== 1; userMessage.textContent = ''; });
       td.append(button); tr.append(td); userRows.append(tr);
     }
     userForm.querySelector('button[type=submit]').disabled = currentIdentity.user.save_authority_flag !== 1;
@@ -182,7 +189,7 @@ userDelete.addEventListener('click', async () => {
   catch (error) { userMessage.textContent = error.message || '削除できませんでした。'; }
 });
 const roleForm = document.querySelector('#role-form'), roleRows = document.querySelector('#role-rows'), roleMessage = document.querySelector('#role-message'), roleDelete = document.querySelector('#role-delete');
-function resetRole() { editingRole = null; roleForm.reset(); roleForm.elements.role_name.disabled = false; roleDelete.hidden = true; roleMessage.textContent = ''; }
+function resetRole() { roleForm.querySelector('button[type=submit]').textContent = '登録'; editingRole = null; roleForm.reset(); roleForm.elements.role_name.disabled = false; roleDelete.hidden = true; roleMessage.textContent = ''; }
 async function loadRoles() {
   roleRows.replaceChildren();
   try {
@@ -192,7 +199,7 @@ async function loadRoles() {
       const tr = document.createElement('tr');
       for (const value of [role.role_name, role.description, role.save_authority_flag === 1 ? 'あり' : 'なし']) { const td = document.createElement('td'); td.textContent = value ?? '—'; tr.append(td); }
       const td = document.createElement('td'), button = document.createElement('button'); button.type = 'button'; button.className = 'secondary'; button.textContent = '選択';
-      button.addEventListener('click', () => { editingRole = role.role_name; roleForm.elements.role_name.value = role.role_name; roleForm.elements.role_name.disabled = true; roleForm.elements.description.value = role.description || ''; roleForm.elements.save_authority_flag.value = role.save_authority_flag; roleDelete.hidden = currentIdentity.user.save_authority_flag !== 1; roleMessage.textContent = ''; }); td.append(button); tr.append(td); roleRows.append(tr);
+      button.addEventListener('click', () => { editingRole = role.role_name; roleForm.querySelector('button[type=submit]').textContent = '更新'; roleForm.elements.role_name.value = role.role_name; roleForm.elements.role_name.disabled = true; roleForm.elements.description.value = role.description || ''; roleForm.elements.save_authority_flag.value = role.save_authority_flag; roleDelete.hidden = currentIdentity.user.save_authority_flag !== 1; roleMessage.textContent = ''; }); td.append(button); tr.append(td); roleRows.append(tr);
     }
     roleForm.querySelector('button[type=submit]').disabled = currentIdentity.user.save_authority_flag !== 1;
   } catch (error) { roleMessage.textContent = error.message; }
