@@ -20,6 +20,8 @@ mod op_process_time;
 mod wp_process_time;
 mod pd_process_time;
 mod production_gantt;
+mod power_usage;
+mod process_time_stats;
 
 #[derive(Clone)]
 /// 各ハンドラーで共有する DB 接続プールと、メモリ内セッション。
@@ -85,9 +87,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/api/menus", get(master::list_menus).post(master::create_menu)).route("/api/menus/{id}", axum::routing::put(master::update_menu).delete(master::delete_menu))
         .route("/api/role-menu/options", get(master::role_menu_options)).route("/api/role-menu/{name}", get(master::get_role_menus).put(master::save_role_menus))
         .route("/api/production/choices", get(production::choices))
+        .route("/api/process-time-stats", get(process_time_stats::calculate))
+        .route("/process-time-stats.js", get(process_time_stats_js))
         .route("/api/op-process-time", get(op_process_time::calculate))
         .route("/api/production-gantt/choices", get(production_gantt::choices))
         .route("/api/production-gantt", get(production_gantt::records))
+        .route("/api/power-usage/choices", get(power_usage::choices))
+        .route("/api/power-usage", get(power_usage::list).put(power_usage::update))
+        .route("/power-usage.js", get(power_usage_js))
         .route("/api/production-gantt/equipment-choices", get(production_gantt::equipment_choices))
         .route("/api/production-gantt/equipment", get(production_gantt::equipment_records))
         .route("/production-gantt.js", get(production_gantt_js))
@@ -161,10 +168,12 @@ async fn page_view(State(state): State<AppState>, headers: HeaderMap, Json(input
         "wpmaster" => (Some("WpMaster"), "装置マスタ"),
         "recipesetting" => (Some("RecipeSetting"), "レシピ設定"),
         "leadtimelist" => (Some("LeadTimeList"), "リードタイム一覧"),
+        "processtimestats" => (Some("ProcessTimeStats"), "実績時間集計"),
         "opprocesstime" => (Some("OpProcessTime"), "大工程処理時間集計"),
         "pdrawprocesstime" => (Some("PdRawProcessTime"), "機種別処理時間集計"),
         "wpprocesstime" => (Some("WpProcessTime"), "装置処理時間集計"),
         "production-gantt" => (Some("production-gantt"), "生産ガントチャート"),
+        "powerusage" => (Some("PowerUsage"), "用力設定"),
         "equipment-gantt" => (Some("production-gantt"), "装置ガントチャート"),
         "leadtimesetting" => (Some("LeadTimeSetting"), "リードタイム設定"),
         "wfforecastmaster" => (Some("WfForecastMaster"), "Wafer投入数設定"),
@@ -192,6 +201,8 @@ async fn wp_process_time_js() -> impl IntoResponse { ([(header::CONTENT_TYPE, "t
 async fn pd_process_time_js() -> impl IntoResponse { ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8")], include_str!("../static/pd-process-time.js")) }
 async fn production_gantt_js() -> impl IntoResponse { ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8")], include_str!("../static/production-gantt.js")) }
 async fn equipment_gantt_js() -> impl IntoResponse { ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8")], include_str!("../static/equipment-gantt.js")) }
+async fn power_usage_js() -> impl IntoResponse { ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8")], include_str!("../static/power-usage.js")) }
+async fn process_time_stats_js() -> impl IntoResponse { ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8")], include_str!("../static/process-time-stats.js")) }
 async fn js() -> impl IntoResponse { ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8")], include_str!("../static/app.js")) }
 async fn production_js() -> impl IntoResponse { ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8")], include_str!("../static/production.js")) }
 async fn equipment_js() -> impl IntoResponse { ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8")], include_str!("../static/equipment.js")) }

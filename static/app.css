@@ -20,6 +20,8 @@
 #recipe-detail h3,#product-cost-result h3{font-size:15px;margin:16px 0 12px}
 #product-cost-result .section-title h3{margin-top:0}
 .filter-panel form{grid-template-columns:repeat(auto-fit,minmax(min(100%,max(220px,calc((100% - 42px)/4))),1fr));gap:10px 14px}
+/* 検索項目が少なくても、他画面と同じ列幅を保つ。 */
+.filter-panel #power-usage-search{grid-template-columns:repeat(auto-fill,minmax(min(100%,max(220px,calc((100% - 42px)/4))),1fr))}
 .filter-panel form>label,.filter-panel form>.actions{min-width:0}
 .filter-panel form>.actions{flex-wrap:wrap}
 .filter-panel input:not([type=file]),.filter-panel select{height:36px;margin-top:4px;padding:6px 8px}
@@ -53,10 +55,14 @@ input[type=number],.numeric,
 .numeric-product-cost td:first-child,.numeric-product-cost td:nth-child(n+6){text-align:right}
 .numeric-op-process td:first-child,.numeric-op-process td:nth-child(n+3){text-align:right}
 .numeric-pd-process td:first-child,.numeric-pd-process td:nth-child(n+4){text-align:right}
+.numeric-process-stats td:first-child,.numeric-process-stats td:nth-child(n+4){text-align:right}
 .numeric-wp-process td:nth-child(n+4){text-align:right}
 .numeric-wp-process input[type=checkbox]{width:auto;height:auto;margin:0}
 .gantt-toolbar{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:8px}.gantt-toolbar label{display:flex;align-items:center;gap:8px}.gantt-toolbar select{width:auto;height:34px;margin:0;padding:4px 8px}.gantt-legend{display:flex;flex-wrap:wrap;gap:8px 16px;font-size:12px;color:#465c70}.gantt-swatch{display:inline-block;width:14px;height:10px;margin-right:5px;border-radius:2px}.gantt-process{background:#187aa0}.gantt-work{background:#7da6b2}.gantt-unknown{background:#929eaa}.gantt-gap{background:#eea63d}.gantt-note{font-size:12px;margin:0 0 8px}.gantt-scroll{overflow:auto;max-height:65vh;border:1px solid #dce5ec;margin-top:10px}.gantt-grid{min-width:calc(220px + var(--timeline-width))}.gantt-row{display:grid;grid-template-columns:220px var(--timeline-width);min-height:36px;border-bottom:1px solid #e8eef3}.gantt-head{position:sticky;top:0;z-index:3;background:#f5f8fa;min-height:40px}.gantt-label{position:sticky;left:0;z-index:2;display:flex;align-items:center;background:#fff;padding:6px 10px;border-right:1px solid #dce5ec;font-size:12px;overflow-wrap:anywhere}.gantt-head .gantt-label{background:#f5f8fa;z-index:4;font-weight:700}.gantt-axis,.gantt-track{position:relative;min-width:0;background-image:linear-gradient(to right,#e7edf2 1px,transparent 1px);background-size:10% 100%}.gantt-axis span{position:absolute;top:11px;transform:translateX(-50%);font-size:11px;white-space:nowrap;color:#61768a}.gantt-axis span:first-child{transform:none}.gantt-axis span:last-child{transform:translateX(-100%)}.gantt-track{min-height:35px}.gantt-bar{position:absolute;top:8px;height:19px;min-width:1px;border-radius:2px}.gantt-gap-label{color:#87500d;background:#fffaf0}.gantt-detail-button{padding:0;background:none;color:#176c89;font-size:12px;text-align:left;white-space:normal}.gantt-detail-button:hover{text-decoration:underline}.gantt-details:not(:empty){margin-top:12px;padding:12px;background:#f5f8fa;border-radius:6px;font-size:13px}.gantt-details p{font-size:12px;margin-top:3px}
 @media(max-width:600px){.gantt-row{grid-template-columns:150px var(--timeline-width)}.gantt-grid{min-width:calc(150px + var(--timeline-width))}}
 .gantt-missing{display:inline-block;padding:10px;color:#65778a;font-size:12px}
 .gantt-axis,.gantt-track{background-size:var(--day-width) 100%}.gantt-axis span{transform:none;left:0;padding-left:4px}.gantt-axis span:last-child{transform:none}
+.power-usage-table td:first-child,.power-usage-table td:nth-child(5){text-align:right}
+.power-usage-help{font-size:12px;margin-top:12px}.power-usage-table td:nth-child(7),.power-usage-table td:nth-child(8){max-width:260px;white-space:normal;overflow-wrap:anywhere}
+#power-usage-selected:not(:empty){margin-bottom:12px}
 .cost-summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px;margin-bottom:12px}.cost-summary-card{background:#fff;border:1px solid #e0e8ef;border-radius:8px;padding:12px 14px}.cost-summary-card span{display:block;color:#65778a;font-size:12px}.cost-summary-card strong{display:block;margin-top:5px;font-size:17px;color:#183a54;overflow-wrap:anywhere}.cost-summary-card.numeric strong{text-align:right;font-variant-numeric:tabular-nums}

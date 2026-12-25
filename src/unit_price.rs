@@ -22,7 +22,7 @@ pub(super) struct UnitPrice {
 struct ImportRow { prts_cd: String, prts_name_j: Option<String>, uc: Option<Decimal> }
 
 async fn read_rows(state: &AppState) -> Result<Vec<UnitPrice>, ApiError> {
-    sqlx::query_as::<_, UnitPrice>("SELECT p.prts_cd, p.prts_name_j, CAST(p.uc AS CHAR) AS uc, u.user_name AS update_user_name, CAST(p.update_datetime AS CHAR) AS update_datetime FROM payment_uc_plus p LEFT JOIN user u ON u.user_id=p.update_usr_id ORDER BY p.prts_cd,p.seq")
+    sqlx::query_as::<_, UnitPrice>("SELECT p.prts_cd, p.prts_name_j, CAST(p.uc AS CHAR) AS uc, COALESCE(NULLIF(TRIM(u.user_name),''),NULLIF(p.update_usr_id,'')) AS update_user_name, CAST(p.update_datetime AS CHAR) AS update_datetime FROM payment_uc_plus p LEFT JOIN user u ON u.user_id=p.update_usr_id ORDER BY p.prts_cd,p.seq")
         .fetch_all(&state.pool).await.map_err(db_error)
 }
 

@@ -12,8 +12,8 @@ const loginForm = document.querySelector('#login-form');
 const loginError = document.querySelector('#login-error');
 let offset = 0, requestId = 0, activeFilters = new URLSearchParams(), currentIdentity = null, editingRole = null;
 const homeGroups = [
-  { title: '製造設定', description: '処理時間、リードタイムや投入数を確認します。', paths: ['production-gantt','opprocesstime','wpprocesstime','pdrawprocesstime','leadtimelist','leadtimesetting','wfforecastmaster'] },
-  { title: '装置設定', description: '装置とレシピの情報を確認します。', paths: ['wpmaster','recipesetting'] },
+  { title: '製造設定', description: '処理時間、リードタイムや投入数を確認します。', paths: ['production-gantt','opprocesstime','wpprocesstime','pdrawprocesstime','processtimestats','leadtimelist','leadtimesetting','wfforecastmaster'] },
+  { title: '装置設定', description: '装置・レシピ・用力の情報を確認します。', paths: ['wpmaster','recipesetting','powerusage'] },
   { title: 'コスト集計', description: '機種、材料、装置のコストを集計します。', paths: ['costpd','materialcostbudget','materialcostresult','wpmaintebudget'] },
   { title: 'マスタ管理', description: '単価、ユーザー、ロール、メニューを管理します。', paths: ['paymentucplusmaster','usermaster','rolemaster','menumaster','rolemenumaster'] }
 ];
@@ -92,8 +92,10 @@ function openPage(path) {
   document.querySelector('#pd-process-view').hidden = path !== 'pdrawprocesstime';
   document.querySelector('#gantt-view').hidden = path !== 'production-gantt';
   document.querySelector('#equipment-gantt-view').hidden = path !== 'equipment-gantt';
+  document.querySelector('#power-usage-view').hidden = path !== 'powerusage';
+  document.querySelector('#process-time-stats-view').hidden = path !== 'processtimestats';
   if (path === 'home') return;
-  if (path === 'equipment-gantt') openEquipmentGantt(); else if (path === 'production-gantt') openGantt(); else if (path === 'pdrawprocesstime') openPdProcess(); else if (path === 'wpprocesstime') openWpProcess(); else if (path === 'opprocesstime') openOpProcess(); else if (path === 'costpd') openProductCost(); else if (path === 'wpmaster') { form.reset(); openWp(); } else if (path === 'paymentucplusmaster') openUnitPrice(); else if (path === 'rolemaster') { resetRole(); loadRoles(); } else if (path === 'usermaster') { resetUser(); loadUsers(); } else if (path === 'menumaster') { resetMenu(); loadMenus(); } else if (path === 'rolemenumaster') loadRoleMenus(); else if (path === 'recipesetting') openRecipe(); else if (['materialcostbudget','materialcostresult','wpmaintebudget'].includes(path)) openCost(path); else openProduction(path);
+  if (path === 'processtimestats') openProcessTimeStats(); else if (path === 'powerusage') openPowerUsage(); else if (path === 'equipment-gantt') openEquipmentGantt(); else if (path === 'production-gantt') openGantt(); else if (path === 'pdrawprocesstime') openPdProcess(); else if (path === 'wpprocesstime') openWpProcess(); else if (path === 'opprocesstime') openOpProcess(); else if (path === 'costpd') openProductCost(); else if (path === 'wpmaster') { form.reset(); openWp(); } else if (path === 'paymentucplusmaster') openUnitPrice(); else if (path === 'rolemaster') { resetRole(); loadRoles(); } else if (path === 'usermaster') { resetUser(); loadUsers(); } else if (path === 'menumaster') { resetMenu(); loadMenus(); } else if (path === 'rolemenumaster') loadRoleMenus(); else if (path === 'recipesetting') openRecipe(); else if (['materialcostbudget','materialcostresult','wpmaintebudget'].includes(path)) openCost(path); else openProduction(path);
 }
 const menuForm = document.querySelector('#menu-form'), menuRows = document.querySelector('#menu-rows'), menuMessage = document.querySelector('#menu-message'), menuDelete = document.querySelector('#menu-delete');
 let editingMenu = null, availableMenus = [];
@@ -146,15 +148,17 @@ roleMenuForm.elements.role.addEventListener('change', async () => {
     const ids = new Set(await response.json()); if (request !== roleMenuRequest) return;
     for (const m of roleMenuData) { const label = document.createElement('label'), input = document.createElement('input'), text = document.createElement('span'); input.type = 'checkbox'; input.value = m.menu_id; input.checked = ids.has(m.menu_id); input.disabled = currentIdentity.user.save_authority_flag !== 1; text.textContent = `${m.is_group ? '[Group] ' : ''}${m.menu_name} (${m.menu_id})`; label.append(input, text); roleMenuList.append(label); }
     const known = new Set(roleMenuData.map(m => m.menu_id));
-    for (const id of ids) if (!known.has(id)) { const label = document.createElement('label'), input = document.createElement('input'), text = document.createElement('span'); input.type = 'checkbox'; input.value = id; input.checked = true; input.disabled = currentIdentity.user.save_authority_flag !== 1; text.textContent = `存在しないメニュー (${id})`; label.append(input, text); roleMenuList.append(label); roleMenuMessage.textContent = '存在しないメニューの割り当てがあります。保存するにはチェックを外してください。'; }
+    for (const id of ids) if (!known.has(id)) { const label = document.createElement('label'), input = document.createElement('input'), text = document.createElement('span'); input.type = 'checkbox'; input.value = id; input.checked = true; input.disabled = currentIdentity.user.save_authority_flag !== 1; text.textContent = `メニューマスタにない割り当て (${id})`; label.append(input, text); roleMenuList.append(label); roleMenuMessage.textContent = 'メニューマスタにない既存の割り当てがあります。チェックしたまま更新すると維持され、外すと削除されます。'; }
     roleMenuReady = true; roleMenuForm.querySelector('button').disabled = currentIdentity.user.save_authority_flag !== 1;
   } catch (error) { if (request === roleMenuRequest) roleMenuMessage.textContent = error.message; }
 });
 roleMenuForm.addEventListener('submit', async event => {
-  event.preventDefault(); const name = roleMenuForm.elements.role.value; if (!name || !roleMenuReady || !confirm(`ロール「${name}」のメニュー割り当てを保存しますか？`)) return;
+  event.preventDefault(); const name = roleMenuForm.elements.role.value; if (!name || !roleMenuReady || !confirm(`ロール「${name}」のメニュー割り当てを更新しますか？`)) return;
   const menu_ids = [...roleMenuList.querySelectorAll('input:checked')].map(input => input.value);
-  try { const response = await fetch('/api/role-menu/' + encodeURIComponent(name), { method: 'PUT', headers: {'Content-Type':'application/json'}, body: JSON.stringify({menu_ids}) }); if (!response.ok) throw new Error(await response.text()); roleMenuMessage.textContent = '保存しました。メニュー表示の反映には再ログインしてください。'; }
-  catch (error) { roleMenuMessage.textContent = error.message || '保存できませんでした。'; }
+  const button = roleMenuForm.querySelector('button'), inputs = [...roleMenuList.querySelectorAll('input')]; button.disabled = true; roleMenuForm.elements.role.disabled = true; inputs.forEach(input => { input.disabled = true; }); roleMenuMessage.textContent = '更新中…';
+  try { const response = await fetch('/api/role-menu/' + encodeURIComponent(name), { method: 'PUT', headers: {'Content-Type':'application/json'}, body: JSON.stringify({menu_ids}) }); if (!response.ok) throw new Error(await response.text()); roleMenuMessage.textContent = '更新しました。メニュー表示の反映には再ログインしてください。'; }
+  catch (error) { roleMenuMessage.textContent = error.message || '更新できませんでした。'; }
+  finally { roleMenuForm.elements.role.disabled = false; button.disabled = !roleMenuReady || currentIdentity.user.save_authority_flag !== 1; inputs.forEach(input => { input.disabled = currentIdentity.user.save_authority_flag !== 1; }); }
 });
 const userForm = document.querySelector('#user-form'), userRows = document.querySelector('#user-rows'), userMessage = document.querySelector('#user-message'), userDelete = document.querySelector('#user-delete');
 let editingUser = null;

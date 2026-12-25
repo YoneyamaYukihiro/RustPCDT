@@ -39,11 +39,12 @@ async function selectWp(id) {
   try {
     const response = await fetch('/api/equipment/' + encodeURIComponent(id)); if (!response.ok) throw new Error(await response.text());
     const data = await response.json(); if (request !== wpRequest) return; wpOriginal = data;
-    for (const key of ['wp_id','wp_name','wp_pj_name','use_flag','failure_rate','wp_category','sub_wp_category','op_area','layout_id','manufacture','model','update_usr_id','update_time']) {
+    for (const key of ['wp_id','wp_name','wp_pj_name','use_flag','failure_rate','wp_category','sub_wp_category','op_area','layout_id','manufacture','model','update_time']) {
       const input = wpEdit.elements[key]; const value = data.wp[key] ?? '';
       if (input.tagName === 'SELECT' && value !== '' && ![...input.options].some(o => o.value === String(value))) input.add(new Option(value, value));
       input.value = value; if (!input.readOnly) input.disabled = currentIdentity.user.save_authority_flag !== 1;
     }
+    wpEdit.elements.update_user_name.value = data.update_user_name ?? '';
     for (const key of ['property_id','year','property_name','value_wp']) { wpProperty.elements[key].value = data.property?.[key] ?? ''; wpProperty.elements[key].disabled = currentIdentity.user.save_authority_flag !== 1; }
     wpPowers.replaceChildren();
     for (const power of data.powers) { const tr = document.createElement('tr'); cell(tr, power.pu_num); cell(tr, power.pu_name); cell(tr, power.pu_unit); const td = document.createElement('td'), input = document.createElement('input'); input.type = 'number'; input.min = '0'; input.step = 'any'; input.value = power.value ?? ''; input.disabled = currentIdentity.user.save_authority_flag !== 1; td.append(input); tr.append(td); wpPowers.append(tr); }

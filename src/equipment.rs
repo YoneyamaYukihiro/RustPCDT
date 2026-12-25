@@ -17,7 +17,7 @@ pub struct Property { property_id: String, year: i64, property_name: Option<Stri
 pub struct Power { pu_num: i64, pu_name: Option<String>, pu_unit: Option<String>, value: Option<String> }
 #[derive(Clone, Serialize, Deserialize)]
 /// 装置の基本情報、最新年度の資産１件、待機用力をまとめた画面用データ。
-pub struct WpFull { wp: WpDetail, property: Option<Property>, powers: Vec<Power> }
+pub struct WpFull { wp: WpDetail, property: Option<Property>, powers: Vec<Power>, #[serde(default)] update_user_name: Option<String> }
 #[derive(Deserialize)]
 /// 検索時の値と編集後の値。検索後の他ユーザーによる更新検出に使用する。
 pub struct WpSave { original: WpFull, edited: WpFull }
@@ -60,7 +60,7 @@ async fn read_wp(conn: &mut MySqlConnection, id: &str, lock: bool) -> Result<WpF
     let property = sqlx::query_as::<_, Property>(&prop_sql).bind(id).fetch_optional(&mut *conn).await.map_err(db_error)?;
     let power_sql = format!("SELECT CAST(A.pu_num AS SIGNED) AS pu_num, A.pu_name, A.pu_unit, CAST(C.value AS CHAR) AS value FROM power_usage_unit A LEFT JOIN wp B ON A.line_id=B.line_id LEFT JOIN wp_power_usage C ON A.pu_num=C.pu_num AND B.wp_id=C.wp_id WHERE A.line_id=? AND B.wp_id=? ORDER BY A.pu_num{}", if lock { " FOR UPDATE" } else { "" });
     let powers = sqlx::query_as::<_, Power>(&power_sql).bind(&wp.line_id).bind(id).fetch_all(&mut *conn).await.map_err(db_error)?;
-    Ok(WpFull { wp, property, powers })
+    Ok(WpFull { wp, property, powers, update_user_name: None })
 }
 /// 装置マスタのライン・工程の選択肢を返す。
 pub async fn wp_choices(State(state): State<AppState>, headers: HeaderMap) -> Result<Json<Vec<WpChoice>>, ApiError> {
@@ -71,7 +71,14 @@ pub async fn wp_choices(State(state): State<AppState>, headers: HeaderMap) -> Re
 pub async fn wp_detail(State(state): State<AppState>, headers: HeaderMap, Path(id): Path<String>) -> Result<Json<WpFull>, ApiError> {
     authorize(&state, &headers, "WpMaster", false).await?;
     let mut conn = state.pool.acquire().await.map_err(db_error)?;
-    Ok(Json(read_wp(&mut conn, &id, false).await?))
+    let mut result=read_wp(&mut conn, &id, false).await?;
+    result.update_user_name=resolve_update_user(&mut conn,result.wp.update_usr_id.as_deref()).await?;
+    Ok(Json(result))
+}
+async fn resolve_update_user(conn:&mut MySqlConnection,id:Option<&str>)->Result<Option<String>,ApiError>{
+    let Some(id)=id.filter(|id|!id.trim().is_empty()) else {return Ok(None)};
+    let name:Option<String>=sqlx::query_scalar("SELECT COALESCE(NULLIF(TRIM(user_name),''),user_id) FROM user WHERE user_id=?").bind(id).fetch_optional(conn).await.map_err(db_error)?;
+    Ok(Some(name.unwrap_or_else(||id.to_string())))
 }
 /// 表示ページで変更された装置の分類を一括更新する。
 /// 装置 ID 順に処理し、検索時の値と一致しない行があれば全件をロールバックする。
@@ -121,7 +128,7 @@ pub async fn recipe_choices(State(state): State<AppState>, headers: HeaderMap) -
     let sql = "SELECT DISTINCT w.line_id,w.sb_id,w.op_area,w.wp_id,w.wp_name,r.recipe_id FROM wp w JOIN recipe r ON r.wp_id=w.wp_id AND r.sb_id=w.sb_id WHERE w.use_flag=1 AND w.wp_type_flag=1 AND w.line_id IS NOT NULL AND w.sb_id IS NOT NULL AND w.op_area IS NOT NULL ORDER BY w.line_id,w.sb_id,w.op_area,w.wp_id,r.recipe_id";
     Ok(Json(sqlx::query_as::<_, RecipeChoice>(sql).fetch_all(&state.pool).await.map_err(db_error)?))
 }
-const RECIPE_SQL: &str = "SELECT r.sb_id,r.wp_id,r.recipe_id,r.line_id,CAST(r.raw_proc_time AS CHAR) AS raw_proc_time,CAST(r.proc_interval_time AS CHAR) AS proc_interval_time,CAST(r.lot_size AS SIGNED) AS lot_size,CAST(r.batch_size AS SIGNED) AS batch_size,CAST(r.thickness AS CHAR) AS thickness,CAST(r.rf_time AS CHAR) AS rf_time,CAST(r.update_time AS CHAR) AS update_time,u.user_name AS update_user_name FROM recipe r LEFT JOIN user u ON u.user_id=r.update_usr_id WHERE r.sb_id=? AND r.wp_id=? AND r.recipe_id=?";
+const RECIPE_SQL: &str = "SELECT r.sb_id,r.wp_id,r.recipe_id,r.line_id,CAST(r.raw_proc_time AS CHAR) AS raw_proc_time,CAST(r.proc_interval_time AS CHAR) AS proc_interval_time,CAST(r.lot_size AS SIGNED) AS lot_size,CAST(r.batch_size AS SIGNED) AS batch_size,CAST(r.thickness AS CHAR) AS thickness,CAST(r.rf_time AS CHAR) AS rf_time,CAST(r.update_time AS CHAR) AS update_time,COALESCE(NULLIF(TRIM(u.user_name),''),NULLIF(r.update_usr_id,'')) AS update_user_name FROM recipe r LEFT JOIN user u ON u.user_id=r.update_usr_id WHERE r.sb_id=? AND r.wp_id=? AND r.recipe_id=?";
 async fn read_recipe(conn: &mut MySqlConnection, q: &RecipeQuery, lock: bool) -> Result<Recipe, ApiError> {
     let sql = format!("{RECIPE_SQL}{}", if lock { " FOR UPDATE" } else { "" });
     sqlx::query_as::<_, Recipe>(&sql).bind(&q.sb_id).bind(&q.wp_id).bind(&q.recipe_id).fetch_optional(conn).await.map_err(db_error)?.ok_or((StatusCode::NOT_FOUND, "レシピが見つかりません"))
@@ -151,6 +158,17 @@ pub async fn save_recipe(State(state): State<AppState>, headers: HeaderMap, Json
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[tokio::test]
+    #[ignore = "開発用 MySQL の一時テーブルが必要です"]
+    async fn updater_name_uses_id_when_user_missing() {
+        dotenvy::dotenv().ok();let pool=MySqlPoolOptions::new().connect(&env::var("DATABASE_URL").unwrap()).await.unwrap();let mut conn=pool.acquire().await.unwrap();conn.close_on_drop();
+        sqlx::query("CREATE TEMPORARY TABLE user (user_id VARCHAR(20) PRIMARY KEY,user_name VARCHAR(128))").execute(&mut *conn).await.unwrap();
+        sqlx::query("INSERT INTO user VALUES ('known','更新者名'),('blank','')").execute(&mut *conn).await.unwrap();
+        assert_eq!(resolve_update_user(&mut conn,Some("known")).await.unwrap().as_deref(),Some("更新者名"));
+        assert_eq!(resolve_update_user(&mut conn,Some("missing")).await.unwrap().as_deref(),Some("missing"));
+        assert_eq!(resolve_update_user(&mut conn,Some("blank")).await.unwrap().as_deref(),Some("blank"));
+        assert_eq!(resolve_update_user(&mut conn,None).await.unwrap(),None);
+    }
     #[test]
     fn wp_search_accepts_empty_and_selected_use_flag() {
         for (query, expected) in [

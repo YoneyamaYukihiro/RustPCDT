@@ -117,19 +117,20 @@ pub(super) async fn get_role_menus(State(state): State<AppState>, headers: Heade
     let ids = sqlx::query_scalar("SELECT menu_id FROM role_menu WHERE roleName = ? ORDER BY menu_id").bind(name).fetch_all(&state.pool).await.map_err(db_error)?;
     Ok(Json(ids))
 }
-/// 指定ロールの割り当てを、既存のトランザクション内で入れ替える。
-/// ロールと全メニューを検証してから削除・再挿入し、途中失敗時は呼び出し元でロールバックする。
+/// 既存の割り当てとの差分を、同一トランザクション内で反映する。
+/// マスタから消えた既存IDは維持できるが、新規に割り当てるIDは必ず検証する。
 pub(super) async fn replace_role_menus(tx: &mut sqlx::Transaction<'_, MySql>, name: &str, ids: &[String]) -> Result<(), ApiError> {
     let exists: Option<String> = sqlx::query_scalar("SELECT roleName FROM role WHERE roleName = ? FOR UPDATE").bind(name).fetch_optional(&mut **tx).await.map_err(db_error)?;
     if exists.is_none() { return Err((StatusCode::BAD_REQUEST, "ロールが存在しません")); }
-    let mut unique = std::collections::HashSet::new();
-    for id in ids {
-        if !unique.insert(id) { return Err((StatusCode::BAD_REQUEST, "メニューが重複しています")); }
+    let mut desired = std::collections::BTreeSet::new();
+    for id in ids { if !desired.insert(id.clone()) { return Err((StatusCode::BAD_REQUEST, "メニューが重複しています")); } }
+    let current: std::collections::BTreeSet<String> = sqlx::query_scalar("SELECT menu_id FROM role_menu WHERE roleName = ? ORDER BY menu_id FOR UPDATE").bind(name).fetch_all(&mut **tx).await.map_err(db_error)?.into_iter().collect();
+    for id in desired.difference(&current) {
         let found: Option<String> = sqlx::query_scalar("SELECT menu_id FROM menu WHERE menu_id = ? FOR UPDATE").bind(id).fetch_optional(&mut **tx).await.map_err(db_error)?;
-        if found.is_none() { return Err((StatusCode::BAD_REQUEST, "メニューが存在しません")); }
+        if found.is_none() { return Err((StatusCode::BAD_REQUEST, "新たに指定したメニューが存在しません。再読み込みしてください")); }
     }
-    sqlx::query("DELETE FROM role_menu WHERE roleName = ?").bind(name).execute(&mut **tx).await.map_err(db_error)?;
-    for id in ids { sqlx::query("INSERT INTO role_menu (roleName, menu_id, entry_time, update_time) VALUES (?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)").bind(name).bind(id).execute(&mut **tx).await.map_err(db_error)?; }
+    for id in current.difference(&desired) { sqlx::query("DELETE FROM role_menu WHERE roleName = ? AND menu_id = ?").bind(name).bind(id).execute(&mut **tx).await.map_err(db_error)?; }
+    for id in desired.difference(&current) { sqlx::query("INSERT INTO role_menu (roleName, menu_id, entry_time, update_time) VALUES (?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)").bind(name).bind(id).execute(&mut **tx).await.map_err(db_error)?; }
     Ok(())
 }
 /// ロール別メニューの変更を、権限確認後にまとめて確定する。
@@ -160,4 +161,36 @@ pub(super) async fn delete_user(State(state): State<AppState>, headers: HeaderMa
     let result = sqlx::query("DELETE FROM user WHERE user_id = ?").bind(id).execute(&state.pool).await.map_err(db_error)?;
     if result.rows_affected() == 0 { return Err((StatusCode::NOT_FOUND, "ユーザーが存在しません")); }
     Ok(StatusCode::NO_CONTENT)
+}
+
+#[cfg(test)]
+mod role_menu_tests {
+    use super::*;
+    #[tokio::test]
+    #[ignore = "開発用 MySQL の一時テーブルが必要です"]
+    async fn existing_missing_menus_can_be_preserved_or_explicitly_removed() {
+        dotenvy::dotenv().ok();
+        let pool=MySqlPoolOptions::new().connect(&env::var("DATABASE_URL").unwrap()).await.unwrap();
+        let mut conn=pool.acquire().await.unwrap();conn.close_on_drop();
+        for sql in [
+            "CREATE TEMPORARY TABLE role (roleName VARCHAR(128) PRIMARY KEY) ENGINE=InnoDB",
+            "CREATE TEMPORARY TABLE menu (menu_id VARCHAR(128) PRIMARY KEY) ENGINE=InnoDB",
+            "CREATE TEMPORARY TABLE role_menu (roleName VARCHAR(128),menu_id VARCHAR(128),entry_time DATETIME,update_time DATETIME,PRIMARY KEY(roleName,menu_id)) ENGINE=InnoDB",
+            "INSERT INTO role VALUES ('test-role')",
+            "INSERT INTO menu VALUES ('known'),('new')",
+            "INSERT INTO role_menu VALUES ('test-role','known','2020-01-01','2020-01-01'),('test-role','missing','2020-01-01','2020-01-01')"
+        ] {sqlx::query(sql).execute(&mut *conn).await.unwrap();}
+        let mut tx=sqlx::Connection::begin(&mut *conn).await.unwrap();
+        let expected=vec!["known".to_string(),"missing".to_string(),"new".to_string()];
+        replace_role_menus(&mut tx,"test-role",&expected).await.unwrap();
+        let after:Vec<String>=sqlx::query_scalar("SELECT menu_id FROM role_menu WHERE roleName='test-role' ORDER BY menu_id").fetch_all(&mut *tx).await.unwrap();assert_eq!(after,expected);
+        let old_time:String=sqlx::query_scalar("SELECT CAST(entry_time AS CHAR) FROM role_menu WHERE roleName='test-role' AND menu_id='missing'").fetch_one(&mut *tx).await.unwrap();assert_eq!(old_time,"2020-01-01 00:00:00");
+        let invalid=vec!["known".into(),"missing".into(),"new".into(),"not-assigned".into()];
+        assert_eq!(replace_role_menus(&mut tx,"test-role",&invalid).await.unwrap_err().0,StatusCode::BAD_REQUEST);
+        let unchanged:Vec<String>=sqlx::query_scalar("SELECT menu_id FROM role_menu WHERE roleName='test-role' ORDER BY menu_id").fetch_all(&mut *tx).await.unwrap();assert_eq!(unchanged,expected);
+        replace_role_menus(&mut tx,"test-role",&["known".into(),"new".into()]).await.unwrap();
+        let removed:Vec<String>=sqlx::query_scalar("SELECT menu_id FROM role_menu WHERE roleName='test-role' ORDER BY menu_id").fetch_all(&mut *tx).await.unwrap();assert_eq!(removed,vec!["known","new"]);
+        tx.rollback().await.unwrap();
+        let restored:Vec<String>=sqlx::query_scalar("SELECT menu_id FROM role_menu WHERE roleName='test-role' ORDER BY menu_id").fetch_all(&mut *conn).await.unwrap();assert_eq!(restored,vec!["known","missing"]);
+    }
 }
