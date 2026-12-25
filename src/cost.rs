@@ -1,9 +1,10 @@
 //! 材料コストおよび装置メンテナンスコストの集計。
 use super::*;
-use rust_decimal::Decimal;
+use rust_decimal::{Decimal, prelude::ToPrimitive};
+use rust_xlsxwriter::{Workbook, Worksheet, XlsxError};
 use std::collections::HashMap;
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 pub struct CostFilter { page: String, line_id: Option<String>, sb_id: Option<String>, design_rule_id: Option<String>, month: Option<i32>, year: Option<i32>, category: Option<String> }
 #[derive(Serialize, sqlx::FromRow)]
 pub struct Choice { line_id: String, sb_id: String, design_rule_id: Option<String> }
@@ -11,8 +12,8 @@ pub struct Choice { line_id: String, sb_id: String, design_rule_id: Option<Strin
 pub struct Choices { products: Vec<Choice>, months: Vec<i64> }
 #[derive(sqlx::FromRow)]
 struct MaterialQuery { prts_cd: String, design_rule_id: String, material_name: Option<String>, material_pj_name: Option<String>, material_category: Option<String>, use_unit: Option<String>, natural_unit: Option<String>, material_uc: Option<Decimal>, use_value: Decimal, wf_input: Decimal }
-#[derive(Serialize)]
-pub struct MaterialRow { prts_cd: String, design_rule_id: String, material_name: String, material_category: String, material_uc: Option<String>, unit: String, use_value: String, wf_input: String, material_cost: String, warning: Option<&'static str> }
+#[derive(Clone, Serialize, Deserialize)]
+pub struct MaterialRow { prts_cd: String, design_rule_id: String, material_name: String, material_category: String, material_uc: Option<String>, unit: String, price_unit:String, use_value: String, wf_input: String, material_cost: String, warning: Option<String> }
 #[derive(sqlx::FromRow)]
 struct WorkItem { wp_id: String, work_cycle_day: Decimal, work_cost: Decimal, recipe_accumulate: Decimal, recipe_accumulate_unit: Option<String> }
 #[derive(sqlx::FromRow)]
@@ -37,7 +38,7 @@ fn material_row(r: MaterialQuery) -> MaterialRow {
     let unit = match usage { "cc/wf"=>"cc", "g/wf"=>"g", "Wh/wf"=>"Wh", "m/wf"=>"m", "pcs/wf"=>"pcs", other=>other }.to_string();
     let name = r.material_name.unwrap_or_default(); let name = if name.is_empty() { name } else if let Some(pj) = r.material_pj_name.filter(|s| !s.trim().is_empty()) { format!("{name}/{pj}") } else { name };
     let warning = if !matches { Some("材料の単位が一致しないため計算対象外です") } else if r.material_uc.is_none() { Some("単価がないため計算対象外です") } else { None };
-    MaterialRow { prts_cd:r.prts_cd, design_rule_id:r.design_rule_id, material_name:name, material_category:r.material_category.unwrap_or_default(), material_uc:r.material_uc.map(|v|v.to_string()), unit, use_value:r.use_value.to_string(), wf_input:r.wf_input.to_string(), material_cost:cost.to_string(), warning }
+    MaterialRow { prts_cd:r.prts_cd, design_rule_id:r.design_rule_id, material_name:name, material_category:r.material_category.unwrap_or_default(), material_uc:r.material_uc.map(|v|v.to_string()), unit, price_unit:natural.to_string(), use_value:r.use_value.to_string(), wf_input:r.wf_input.to_string(), material_cost:cost.to_string(), warning:warning.map(str::to_string) }
 }
 fn combine_material_rows(rows: Vec<MaterialQuery>) -> Vec<MaterialRow> {
     let mut grouped: Vec<MaterialQuery> = Vec::new();
@@ -56,19 +57,63 @@ fn combine_material_rows(rows: Vec<MaterialQuery>) -> Vec<MaterialRow> {
 }
 pub async fn material(State(state): State<AppState>, headers: HeaderMap, Query(filter): Query<CostFilter>) -> Result<Json<Vec<MaterialRow>>, ApiError> {
     let page = page_name(&filter.page)?; if page == "WpMainteBudget" { return Err((StatusCode::BAD_REQUEST, "対象画面が正しくありません")); } authorize(&state, &headers, page, false).await?;
-    let (line,sb,design)=(needed(filter.line_id.as_deref())?,needed(filter.sb_id.as_deref())?,needed(filter.design_rule_id.as_deref())?);
+    let (line,sb)=(needed(filter.line_id.as_deref())?,needed(filter.sb_id.as_deref())?);
+    let design=match filter.design_rule_id.as_deref(){None=>None,Some(s) if s.trim().is_empty()=>None,Some(s) if s.len()<=128=>Some(s),_=>return Err((StatusCode::BAD_REQUEST,"検索条件を選択してください"))};
+    let design_name=design.unwrap_or("ALL");
     let month=filter.month.filter(|v|(1..=12).contains(v)).ok_or((StatusCode::BAD_REQUEST,"月を選択してください"))?;
     let common = " LEFT JOIN convert_gas_unit GAS ON GAS.prts_cd=D.prts_cd LEFT JOIN convert_liquid_unit LIQ ON LIQ.prts_cd=D.prts_cd LEFT JOIN convert_target_unit TGT ON TGT.prts_cd=D.prts_cd LEFT JOIN convert_object_unit OBJ ON OBJ.prts_cd=D.prts_cd";
     let select = "SELECT C.prts_cd, ? AS design_rule_id, D.material_name,D.material_pj_name,D.material_category,D.mu_unit AS use_unit,COALESCE(GAS.use_unit,LIQ.use_unit,TGT.use_unit,OBJ.use_unit) AS natural_unit,P.uc AS material_uc,";
     let rows = if page == "MaterialCostBudget" {
-        let sql = format!("{select} CAST(IFNULL(E.wf_input,0) AS DECIMAL(30,6)) AS wf_input,AVG(C.value)*IFNULL(E.wf_input,0) AS use_value FROM pd A JOIN pd_traveler_plus B ON B.line_id=A.line_id AND B.sb_id=A.sb_id AND B.pd_id=A.pd_id JOIN recipe_material_usage C ON C.wp_id=B.wp_id AND C.recipe_id=B.recipe_id JOIN material D ON D.prts_cd=C.prts_cd LEFT JOIN wf_forecast E ON E.sb_id=A.sb_id AND E.line_id=A.line_id AND E.pd_id=A.pd_id AND E.month=? LEFT JOIN payment_uc_plus P ON P.prts_cd=D.prts_cd AND P.invalid_date IS NULL AND P.seq=(SELECT MAX(P2.seq) FROM payment_uc_plus P2 WHERE P2.prts_cd=D.prts_cd AND P2.invalid_date IS NULL) {common} WHERE A.use_flag=1 AND A.line_id=? AND A.sb_id=? AND A.design_rule_id=? AND C.prts_cd IS NOT NULL AND C.value>0 GROUP BY C.prts_cd,A.design_rule_id,A.pd_id,B.op_id,B.step_id,D.material_name,D.material_pj_name,D.payment_category,D.material_category,D.mu_unit,P.uc,E.wf_input,GAS.use_unit,LIQ.use_unit,TGT.use_unit,OBJ.use_unit ORDER BY D.material_category,D.payment_category,C.prts_cd");
-        sqlx::query_as::<_,MaterialQuery>(&sql).bind(design).bind(month).bind(line).bind(sb).bind(design).fetch_all(&state.pool).await.map_err(db_error)?
+        let design_clause=if design.is_some() { " AND A.design_rule_id=?" } else { "" };
+        let sql = format!("{select} CAST(IFNULL(E.wf_input,0) AS DECIMAL(30,6)) AS wf_input,AVG(C.value)*IFNULL(E.wf_input,0) AS use_value FROM pd A JOIN pd_traveler_plus B ON B.line_id=A.line_id AND B.sb_id=A.sb_id AND B.pd_id=A.pd_id JOIN recipe_material_usage C ON C.wp_id=B.wp_id AND C.recipe_id=B.recipe_id JOIN material D ON D.prts_cd=C.prts_cd LEFT JOIN wf_forecast E ON E.sb_id=A.sb_id AND E.line_id=A.line_id AND E.pd_id=A.pd_id AND E.month=? LEFT JOIN payment_uc_plus P ON P.prts_cd=D.prts_cd AND P.invalid_date IS NULL AND P.seq=(SELECT MAX(P2.seq) FROM payment_uc_plus P2 WHERE P2.prts_cd=D.prts_cd AND P2.invalid_date IS NULL) {common} WHERE A.use_flag=1 AND A.line_id=? AND A.sb_id=?{design_clause} AND C.prts_cd IS NOT NULL AND C.value>0 GROUP BY C.prts_cd,A.design_rule_id,A.pd_id,B.op_id,B.step_id,D.material_name,D.material_pj_name,D.payment_category,D.material_category,D.mu_unit,P.uc,E.wf_input,GAS.use_unit,LIQ.use_unit,TGT.use_unit,OBJ.use_unit ORDER BY D.material_category,D.payment_category,C.prts_cd");
+        let mut query=sqlx::query_as::<_,MaterialQuery>(&sql).bind(design_name).bind(month).bind(line).bind(sb);
+        if let Some(value)=design {query=query.bind(value);}
+        query.fetch_all(&state.pool).await.map_err(db_error)?
     } else {
         let year=filter.year.filter(|y|(1900..=9999).contains(y)).ok_or((StatusCode::BAD_REQUEST,"年を指定してください"))?;
-        let sql = format!("{select} CAST(A.wf_count AS DECIMAL(30,6)) AS wf_input,C.value*A.wf_count AS use_value FROM (SELECT wp_id,recipe_id,SUM(wf_count) AS wf_count FROM result_recipe WHERE line_id=? AND sb_id=? AND year=? AND month=? AND design_rule_id=? GROUP BY wp_id,recipe_id) A JOIN recipe_material_usage C ON A.wp_id=C.wp_id AND A.recipe_id=C.recipe_id JOIN material D ON D.prts_cd=C.prts_cd LEFT JOIN payment_uc_plus P ON P.prts_cd=D.prts_cd AND P.invalid_date IS NULL AND P.seq=(SELECT MAX(P2.seq) FROM payment_uc_plus P2 WHERE P2.prts_cd=D.prts_cd AND P2.invalid_date IS NULL) {common} WHERE C.value>0 ORDER BY D.material_category,D.payment_category,C.prts_cd");
-        sqlx::query_as::<_,MaterialQuery>(&sql).bind(design).bind(line).bind(sb).bind(year).bind(month).bind(design).fetch_all(&state.pool).await.map_err(db_error)?
+        let design_clause=if design.is_some() { " AND design_rule_id=?" } else { "" };
+        let sql = format!("{select} CAST(A.wf_count AS DECIMAL(30,6)) AS wf_input,C.value*A.wf_count AS use_value FROM (SELECT wp_id,recipe_id,SUM(wf_count) AS wf_count FROM result_recipe WHERE line_id=? AND sb_id=? AND year=? AND month=?{design_clause} GROUP BY wp_id,recipe_id) A JOIN recipe_material_usage C ON A.wp_id=C.wp_id AND A.recipe_id=C.recipe_id JOIN material D ON D.prts_cd=C.prts_cd LEFT JOIN payment_uc_plus P ON P.prts_cd=D.prts_cd AND P.invalid_date IS NULL AND P.seq=(SELECT MAX(P2.seq) FROM payment_uc_plus P2 WHERE P2.prts_cd=D.prts_cd AND P2.invalid_date IS NULL) {common} WHERE C.value>0 ORDER BY D.material_category,D.payment_category,C.prts_cd");
+        let mut query=sqlx::query_as::<_,MaterialQuery>(&sql).bind(design_name).bind(line).bind(sb).bind(year).bind(month);
+        if let Some(value)=design {query=query.bind(value);}
+        query.fetch_all(&state.pool).await.map_err(db_error)?
     };
     Ok(Json(combine_material_rows(rows)))
+}
+#[derive(Deserialize)]
+pub struct MaterialExcel { filter:CostFilter, rows:Vec<MaterialRow>, line_name:String, sb_name:String }
+fn excel_error(error:XlsxError)->ApiError {tracing::error!(%error,"Excel 出力失敗");(StatusCode::INTERNAL_SERVER_ERROR,"Excel を出力できません")}
+fn write_decimal(sheet:&mut Worksheet,row:u32,col:u16,value:&str)->Result<(),ApiError>{
+    let number=value.parse::<Decimal>().map_err(|_|(StatusCode::BAD_REQUEST,"出力する数値が正しくありません"))?;
+    if number.normalize().mantissa().unsigned_abs().to_string().len()>15 {sheet.write_string(row,col,value).map_err(excel_error)?;}
+    else {sheet.write_number(row,col,number.to_f64().ok_or((StatusCode::BAD_REQUEST,"出力する数値が正しくありません"))?).map_err(excel_error)?;}
+    Ok(())
+}
+fn material_workbook(input:&MaterialExcel)->Result<Vec<u8>,ApiError>{
+    let f=&input.filter;
+    if f.page!="MaterialCostResult" || input.rows.len()>10_000 || input.line_name.len()>256 || input.sb_name.len()>256 {return Err((StatusCode::BAD_REQUEST,"出力内容を確認してください"));}
+    needed(f.line_id.as_deref())?;needed(f.sb_id.as_deref())?;
+    let year=f.year.filter(|v|(1900..=9999).contains(v)).ok_or((StatusCode::BAD_REQUEST,"年を指定してください"))?;
+    let month=f.month.filter(|v|(1..=12).contains(v)).ok_or((StatusCode::BAD_REQUEST,"月を選択してください"))?;
+    let design=f.design_rule_id.as_deref().filter(|s|!s.trim().is_empty()).unwrap_or("ALL");
+    if design.len()>128{return Err((StatusCode::BAD_REQUEST,"検索条件を確認してください"));}
+    let date=format!("{year}/{month:02}");
+    let mut book=Workbook::new();let sheet=book.add_worksheet();sheet.set_name("Sheet1").map_err(excel_error)?;
+    let headers=["No.","工場ライン","工程","集計年月","設計ルール","部品コード","カテゴリ","材料名","単価[円]","単価単位","使用量","使用量単位","処理WF数","材料Cost[円]","注意"];
+    for (c,title) in headers.iter().enumerate(){sheet.write_string(0,c as u16,*title).map_err(excel_error)?;}
+    for (i,r) in input.rows.iter().enumerate(){
+        let n=(i+1) as u32;sheet.write_number(n,0,n as f64).map_err(excel_error)?;
+        for (c,value) in [(1,input.line_name.as_str()),(2,input.sb_name.as_str()),(3,date.as_str()),(4,design),(5,r.prts_cd.as_str()),(6,r.material_category.as_str()),(7,r.material_name.as_str()),(9,r.price_unit.as_str()),(11,r.unit.as_str()),(14,r.warning.as_deref().unwrap_or(""))] {
+            if value.len()>32767{return Err((StatusCode::BAD_REQUEST,"出力内容が長すぎます"));}
+            sheet.write_string(n,c,value).map_err(excel_error)?;
+        }
+        if let Some(value)=&r.material_uc{write_decimal(sheet,n,8,value)?;}
+        for (c,value) in [(10,&r.use_value),(12,&r.wf_input),(13,&r.material_cost)]{write_decimal(sheet,n,c,value)?;}
+    }
+    book.save_to_buffer().map_err(excel_error)
+}
+pub async fn material_excel(State(state):State<AppState>,headers:HeaderMap,Json(input):Json<MaterialExcel>)->Result<Response,ApiError>{
+    authorize(&state,&headers,"MaterialCostResult",false).await?;
+    Ok(([(header::CONTENT_TYPE,"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),(header::CONTENT_DISPOSITION,"attachment; filename=cost_material_result.xlsx")],material_workbook(&input)?).into_response())
 }
 pub async fn maintenance(State(state): State<AppState>, headers: HeaderMap, Query(filter): Query<CostFilter>) -> Result<Json<Vec<MaintenanceRow>>, ApiError> {
     if filter.page != "WpMainteBudget" { return Err((StatusCode::BAD_REQUEST,"対象画面が正しくありません")); } authorize(&state,&headers,"WpMainteBudget",false).await?;
@@ -86,6 +131,31 @@ pub async fn maintenance(State(state): State<AppState>, headers: HeaderMap, Quer
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn excel_fixture()->MaterialExcel {
+        MaterialExcel{filter:CostFilter{page:"MaterialCostResult".into(),line_id:Some("L".into()),sb_id:Some("S".into()),design_rule_id:None,month:Some(4),year:Some(2026),category:None},line_name:"ライン".into(),sb_name:"工程".into(),rows:vec![MaterialRow{prts_cd:"00123".into(),design_rule_id:"ALL".into(),material_name:"材料".into(),material_category:"薬品".into(),material_uc:Some("1234567890123456".into()),unit:"cc".into(),price_unit:"L".into(),use_value:"12.5".into(),wf_input:"3".into(),material_cost:"25".into(),warning:Some("注意".into())}]}
+    }
+    #[test]
+    fn material_excel_preserves_codes_precision_and_conditions() {
+        use calamine::{Reader,Xlsx,Data};
+        let input=excel_fixture();let bytes=material_workbook(&input).unwrap();
+        let mut book:Xlsx<_>=Xlsx::new(std::io::Cursor::new(bytes)).unwrap();let sheet=book.worksheet_range("Sheet1").unwrap();
+        assert_eq!(sheet.get_value((0,3)).unwrap().to_string(),"集計年月");
+        assert_eq!(sheet.get_value((1,3)).unwrap().to_string(),"2026/04");
+        assert_eq!(sheet.get_value((1,4)).unwrap().to_string(),"ALL");
+        assert_eq!(sheet.get_value((1,5)),Some(&Data::String("00123".into())));
+        assert_eq!(sheet.get_value((1,8)),Some(&Data::String("1234567890123456".into())));
+        assert_eq!(sheet.get_value((1,10)),Some(&Data::Float(12.5)));
+        assert_eq!(sheet.get_value((1,14)).unwrap().to_string(),"注意");
+        let mut bad=excel_fixture();bad.rows[0].use_value="invalid".into();assert!(material_workbook(&bad).is_err());
+        bad=excel_fixture();bad.filter.page="MaterialCostBudget".into();assert!(material_workbook(&bad).is_err());
+    }
+    #[tokio::test]
+    async fn material_excel_requires_session(){
+        let pool=MySqlPoolOptions::new().connect_lazy("mysql://test:test@127.0.0.1/test").unwrap();
+        let state=AppState{pool,sessions:Arc::new(Mutex::new(HashMap::new()))};
+        let result=material_excel(State(state),HeaderMap::new(),Json(excel_fixture())).await;
+        assert!(matches!(result,Err((StatusCode::UNAUTHORIZED,_))));
+    }
     #[test]
     fn material_cost_converts_units_and_preserves_unknowns() {
         let make = |usage: &str, natural: &str| MaterialQuery { prts_cd:"x".into(), design_rule_id:"d".into(), material_name:Some("材料".into()), material_pj_name:None, material_category:None, use_unit:Some(usage.into()), natural_unit:Some(natural.into()), material_uc:Some(Decimal::from(2000)), use_value:Decimal::from(3), wf_input:Decimal::ONE };
@@ -119,7 +189,29 @@ mod tests {
                 let sample:Option<(String,String,String,i64,i64)>=sqlx::query_as("SELECT R.line_id,R.sb_id,R.design_rule_id,CAST(R.year AS SIGNED),CAST(R.month AS SIGNED) FROM result_recipe R JOIN recipe_material_usage M ON M.wp_id=R.wp_id AND M.recipe_id=R.recipe_id WHERE M.value>0 AND R.design_rule_id IS NOT NULL AND R.year BETWEEN 1900 AND 9999 AND R.month BETWEEN 1 AND 12 LIMIT 1").fetch_optional(&state.pool).await.unwrap();
                 if let Some((line,sb,design,year,month))=sample { f.line_id=Some(line); f.sb_id=Some(sb); f.design_rule_id=Some(design); f.year=Some(year as i32); f.month=Some(month as i32); }
             }
-            if page=="WpMainteBudget" { let rows=maintenance(State(state.clone()),headers,Query(f)).await.unwrap().0; println!("{page}: {} 件", rows.len()); } else { let rows=material(State(state.clone()),headers,Query(f)).await.unwrap().0; println!("{page}: {} 件", rows.len()); }
+            if page=="WpMainteBudget" { let rows=maintenance(State(state.clone()),headers,Query(f)).await.unwrap().0; println!("{page}: {} 件", rows.len()); } else {
+                let selected=material(State(state.clone()),headers.clone(),Query(f.clone())).await.unwrap().0;
+                let mut all_filter=f.clone();all_filter.design_rule_id=None;
+                let all=material(State(state.clone()),headers.clone(),Query(all_filter.clone())).await.unwrap().0;
+                for row in &selected {
+                    let combined=all.iter().find(|r|r.prts_cd==row.prts_cd).expect("ALL に選択時の材料が含まれる");
+                    assert_eq!(combined.design_rule_id,"ALL");
+                    assert!(combined.use_value.parse::<Decimal>().unwrap()>=row.use_value.parse::<Decimal>().unwrap());
+                }
+                if page=="MaterialCostResult" && !selected.is_empty(){
+                    let input=MaterialExcel{filter:f.clone(),rows:selected.clone(),line_name:f.line_id.clone().unwrap(),sb_name:f.sb_id.clone().unwrap()};
+                    let response=material_excel(State(state.clone()),headers.clone(),Json(input)).await.unwrap();
+                    assert_eq!(response.status(),StatusCode::OK);
+                    let bytes=axum::body::to_bytes(response.into_body(),10*1024*1024).await.unwrap();
+                    use calamine::{Reader,Xlsx};
+                    let mut book:Xlsx<_>=Xlsx::new(std::io::Cursor::new(bytes)).unwrap();
+                    assert_eq!(book.worksheet_range("Sheet1").unwrap().height(),selected.len()+1);
+                }
+                all_filter.design_rule_id=Some(String::new());
+                let empty=material(State(state.clone()),headers,Query(all_filter)).await.unwrap().0;
+                assert_eq!(all.len(),empty.len());
+                println!("{page}: 選択 {} 件、すべて {} 件", selected.len(),all.len());
+            }
         }
     }
 }

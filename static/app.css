@@ -17,8 +17,7 @@
 /* 検索条件の高さを抑え、検索結果を広く表示する。 */
 .filter-panel{padding:14px 18px;margin-bottom:12px}
 .filter-panel h2{margin-bottom:10px}
-#recipe-detail h3,#product-cost-result h3{font-size:15px;margin:16px 0 12px}
-#product-cost-result .section-title h3{margin-top:0}
+#recipe-detail h3{font-size:15px;margin:16px 0 12px}
 .filter-panel form{grid-template-columns:repeat(auto-fit,minmax(min(100%,max(220px,calc((100% - 42px)/4))),1fr));gap:10px 14px}
 /* 検索項目が少なくても、他画面と同じ列幅を保つ。 */
 .filter-panel #power-usage-search{grid-template-columns:repeat(auto-fill,minmax(min(100%,max(220px,calc((100% - 42px)/4))),1fr))}
@@ -29,6 +28,14 @@
 .filter-panel .excel-controls,.filter-panel .unit-price-upload{margin-top:10px}
 .filter-panel .excel-hint,.filter-panel .unit-price-hint{margin-top:6px}
 .filter-panel .status-text:not(:empty){margin-top:8px}
+.cost-month-field{min-width:0;font-size:13px;font-weight:600;color:#465c70}
+.cost-month-picker{position:relative;margin-top:4px}
+.filter-panel .cost-month-trigger{width:100%;height:36px;display:flex;align-items:center;justify-content:space-between;gap:8px;border:1px solid #ccd8e2;background:#fff;color:#24394d;text-align:left;font-weight:400;padding:6px 8px}
+.cost-month-trigger span{color:#176c89;font-size:17px}
+.cost-month-grid{position:absolute;z-index:10;top:calc(100% + 4px);left:0;width:min(240px,calc(100vw - 64px));display:grid;grid-template-columns:repeat(3,1fr);gap:6px;background:#fff;border:1px solid #ccd8e2;border-radius:7px;padding:10px;box-shadow:0 5px 16px #203a4e2b}
+.filter-panel .cost-month-grid button{background:#f2f7f9;color:#23566e;padding:8px 4px}
+.filter-panel .cost-month-grid button[aria-pressed=true]{background:#176c89;color:#fff}
+.filter-panel .cost-month-grid button:disabled{opacity:.38}
 .unit-price-upload{display:block;margin-top:18px;max-width:440px}.unit-price-upload input{height:auto}.unit-price-hint{font-size:13px;margin-top:10px}#unit-price-message{font-size:13px;margin-top:10px}
 .excel-controls{display:flex;align-items:end;gap:16px;margin-top:16px;flex-wrap:wrap}.excel-controls label{max-width:440px}.excel-controls input{height:auto}.excel-hint{font-size:13px;margin-top:8px}
 /* 件数、検索中、保存結果などの表示を全画面で統一する。 */
@@ -73,3 +80,24 @@ input[type=number],.numeric,
 .power-usage-help{font-size:12px;margin-top:12px}.power-usage-table td:nth-child(7),.power-usage-table td:nth-child(8){max-width:260px;white-space:normal;overflow-wrap:anywhere}
 #power-usage-selected:not(:empty){margin-bottom:12px}
 .cost-summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px;margin-bottom:12px}.cost-summary-card{background:#fff;border:1px solid #e0e8ef;border-radius:8px;padding:12px 14px}.cost-summary-card span{display:block;color:#65778a;font-size:12px}.cost-summary-card strong{display:block;margin-top:5px;font-size:17px;color:#183a54;overflow-wrap:anywhere}.cost-summary-card.numeric strong{text-align:right;font-variant-numeric:tabular-nums}
+
+/* DB 接続環境はログイン前から常に表示し、通常の画面でも色を維持する。 */
+.environment-indicator{flex:none;white-space:nowrap;border:1px solid #ffffff70;border-radius:5px;padding:5px 9px;background:#ffffff16;color:#fff;font-size:12px;font-weight:700;letter-spacing:.03em}
+.environment-indicator span{display:none}
+html[data-environment=development] .environment-development,
+html[data-environment=uat] .environment-uat,
+html[data-environment=production] .environment-production,
+html[data-environment=unknown] .environment-unknown{display:inline}
+html[data-environment=development]{--env-header:#663b40;--env-hero:#784a4d;--env-accent:#92515a;--env-panel:#a3676e;--env-background:#f8f3f2;--env-link:#85444d}
+html[data-environment=uat]{--env-header:#31584c;--env-hero:#406b5b;--env-accent:#437764;--env-panel:#6c9b89;--env-background:#f2f7f3;--env-link:#326653}
+html[data-environment=unknown]{--env-header:#56535a;--env-hero:#68636b;--env-accent:#706a73;--env-panel:#99929b;--env-background:#f5f4f5;--env-link:#5e5861}
+html:not([data-environment=production]) body{background:var(--env-background)}
+html:not([data-environment=production]) header{background:var(--env-header)}
+html:not([data-environment=production]) .home-hero{background:var(--env-hero)}
+html:not([data-environment=production]) .filter-panel{border-top-color:var(--env-accent)}
+html:not([data-environment=production]) .results{border-top-color:var(--env-panel)}
+html:not([data-environment=production]) .actions button:not(.secondary),
+html:not([data-environment=production]) .login-form button{background:var(--env-accent)}
+html:not([data-environment=production]) nav a,
+html:not([data-environment=production]) .home-links a{color:var(--env-link)}
+@media(max-width:800px){header{gap:10px}.environment-indicator{font-size:11px;padding:4px 7px}}

@@ -45,6 +45,30 @@ struct PageView { page: String }
 static REQUEST_SEQUENCE: AtomicU64 = AtomicU64::new(1);
 type ApiError = (StatusCode, &'static str);
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum DbEnvironment { Development, Uat, Production, Unknown }
+/// 設定された DB ユーザーが重複する場合は環境を確定しない。
+fn db_environment(login:&str,uat_user:Option<&str>,production_user:Option<&str>)->DbEnvironment {
+    if login.is_empty(){return DbEnvironment::Unknown;}
+    let matches=|user:Option<&str>| user.map(str::trim).is_some_and(|user|!user.is_empty()&&user==login);
+    let dev=login=="pcdt_dev";let uat=matches(uat_user);let production=matches(production_user);
+    match (dev,uat,production) {
+        (true,false,false)=>DbEnvironment::Development,
+        (false,true,false)=>DbEnvironment::Uat,
+        (false,false,true)=>DbEnvironment::Production,
+        _=>DbEnvironment::Unknown,
+    }
+}
+fn environment_script(environment:DbEnvironment)->Response {
+    let body=match environment {
+        DbEnvironment::Development=>"document.documentElement.dataset.environment='development';",
+        DbEnvironment::Uat=>"document.documentElement.dataset.environment='uat';",
+        DbEnvironment::Production=>"document.documentElement.dataset.environment='production';",
+        DbEnvironment::Unknown=>"document.documentElement.dataset.environment='unknown';",
+    };
+    ([(header::CONTENT_TYPE,"text/javascript; charset=utf-8"),(header::CACHE_CONTROL,"no-store")],body).into_response()
+}
+
 /// ID のみのログインを使用するため、LAN での待受は明示設定と個別 IP を必要とする。
 fn validate_bind_address(address: SocketAddr, allow_insecure_lan: bool) -> Result<(), &'static str> {
     if address.ip().is_loopback() { return Ok(()); }
@@ -79,8 +103,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     validate_bind_address(address, allow_insecure_lan)?;
     if !address.ip().is_loopback() { tracing::warn!(%address, "ID のみのログインでネットワークからアクセス可能です。テスト用途に限ってください"); }
     let pool = MySqlPoolOptions::new().max_connections(5).acquire_timeout(Duration::from_secs(5)).connect(&database_url).await?;
+    let db_login:String=sqlx::query_scalar("SELECT SUBSTRING_INDEX(USER(),'@',1)").fetch_one(&pool).await?;
+    let uat_user=env::var("PCDT_UAT_DB_USER").ok();
+    let production_user=env::var("PCDT_PRODUCTION_DB_USER").ok();
+    let environment=db_environment(&db_login,uat_user.as_deref(),production_user.as_deref());
     let state = AppState { pool, sessions: Arc::new(Mutex::new(HashMap::new())) };
     let app = Router::new().route("/", get(index)).route("/login", get(index)).route("/app.css", get(css)).route("/app.js", get(js)).route("/production.js", get(production_js)).route("/equipment.js", get(equipment_js)).route("/cost.js", get(cost_js)).route("/unit-price.js", get(unit_price_js)).route("/product-cost.js", get(product_cost_js))
+        .route("/environment.js", get(move || async move { environment_script(environment) }))
         .route("/api/login", post(login)).route("/api/logout", post(logout)).route("/api/session", get(session)).route("/api/wp", get(equipment::list_wp))
         .route("/api/page-view", post(page_view))
         .route("/api/roles", get(master::list_roles).post(master::create_role)).route("/api/roles/{name}", axum::routing::put(master::update_role).delete(master::delete_role))
@@ -126,6 +155,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/api/recipes/detail", get(equipment::recipe_detail).put(equipment::save_recipe))
         .route("/api/cost/choices", get(cost::choices))
         .route("/api/cost/material", get(cost::material))
+        .route("/api/cost/material-result/excel", post(cost::material_excel).layer(axum::extract::DefaultBodyLimit::max(10 * 1024 * 1024)))
         .route("/api/cost/maintenance", get(cost::maintenance))
         .route("/api/product-cost/choices", get(product_cost::choices))
         .route("/api/product-cost/calculate", get(product_cost::calculate))
@@ -276,6 +306,32 @@ mod tests {
     use super::*;
     use crate::equipment::{list_wp, WpFilter};
     use crate::master::{get_role_menus, list_menus, list_roles, list_users, replace_role_menus, role_menu_options, user_roles};
+    #[test]
+    fn db_environment_requires_unique_known_login() {
+        assert_eq!(db_environment("pcdt_dev",None,None),DbEnvironment::Development);
+        assert_eq!(db_environment("uat_login",Some("uat_login"),Some("prod_login")),DbEnvironment::Uat);
+        assert_eq!(db_environment("prod_login",Some("uat_login"),Some("prod_login")),DbEnvironment::Production);
+        assert_eq!(db_environment("unknown",None,None),DbEnvironment::Unknown);
+        assert_eq!(db_environment("pcdt_dev",Some("pcdt_dev"),None),DbEnvironment::Unknown);
+        assert_eq!(db_environment("shared",Some("shared"),Some("shared")),DbEnvironment::Unknown);
+        assert_eq!(db_environment("",Some(""),None),DbEnvironment::Unknown);
+    }
+    #[tokio::test]
+    async fn environment_script_is_uncached_and_contains_no_db_identity(){
+        let response=environment_script(DbEnvironment::Development);
+        assert_eq!(response.headers()[header::CACHE_CONTROL],"no-store");
+        let body=axum::body::to_bytes(response.into_body(),1024).await.unwrap();
+        let text=std::str::from_utf8(&body).unwrap();
+        assert!(text.contains("'development'"));assert!(!text.contains("pcdt_dev"));
+    }
+    #[tokio::test]
+    #[ignore="開発用 MySQL が必要です"]
+    async fn identifies_current_development_connection(){
+        dotenvy::dotenv().ok();
+        let pool=MySqlPoolOptions::new().connect(&env::var("DATABASE_URL").unwrap()).await.unwrap();
+        let login:String=sqlx::query_scalar("SELECT SUBSTRING_INDEX(USER(),'@',1)").fetch_one(&pool).await.unwrap();
+        assert_eq!(db_environment(&login,None,None),DbEnvironment::Development);
+    }
     #[test]
     fn access_log_records_result_without_url_values() {
         use std::io::{self, Write};

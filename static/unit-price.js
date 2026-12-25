@@ -19,6 +19,7 @@ function openUnitPrice() {
 }
 async function searchUnitPrices() {
   const request = ++unitPriceRequest;
+  unitPriceHasRows = false; unitPriceRows.replaceChildren(); unitPriceCount.textContent = '';
   unitPriceBusy = true; unitPriceControls(); unitPriceMessage.textContent = '読み込み中…';
   try {
     const response = await fetch('/api/unit-prices');

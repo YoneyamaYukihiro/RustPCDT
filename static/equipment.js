@@ -70,7 +70,7 @@ document.querySelector('#wp-save').addEventListener('click', async () => {
   catch (error) { wpEditMessage.textContent = error.message || '更新できませんでした。'; button.disabled = false; }
 });
 
-const recipeSearch = document.querySelector('#recipe-search'), recipeEdit = document.querySelector('#recipe-edit'), recipeMessage = document.querySelector('#recipe-message'), recipeDetail = document.querySelector('#recipe-detail');
+const recipeSearch = document.querySelector('#recipe-search'), recipeEdit = document.querySelector('#recipe-edit'), recipeMessage = document.querySelector('#recipe-message'), recipeDetail = document.querySelector('#recipe-detail'), recipeCount = document.querySelector('#recipe-count');
 let recipeChoices = [], recipeOriginal = null, recipeRequest = 0;
 const recipeKeys = ['line_id','sb_id','op_area','wp_id','recipe_id'];
 // ライン → 工程 → エリア → 装置 → レシピの順に候補を絞る。
@@ -81,14 +81,14 @@ function recipeOptions(index) {
   else options(recipeSearch.elements[key], values, '選択してください', key === 'sb_id' ? processNames : key === 'line_id' ? lineNames : null);
 }
 async function openRecipe() {
-  const request = ++recipeRequest; recipeOriginal = null; recipeDetail.hidden = true; recipeMessage.textContent = ''; recipeSearch.reset();
+  const request = ++recipeRequest; recipeOriginal = null; recipeDetail.hidden = true; recipeCount.textContent = ''; recipeMessage.textContent = ''; recipeSearch.reset();
   for (const key of recipeKeys) options(recipeSearch.elements[key], [], '選択してください');
   try { const response = await fetch('/api/recipes/choices'); if (!response.ok) throw new Error('レシピの検索条件を取得できませんでした。'); const choices = await response.json(); if (request !== recipeRequest) return; recipeChoices = choices; recipeOptions(0); }
   catch (error) { if (request === recipeRequest) recipeMessage.textContent = error.message; }
 }
-recipeKeys.forEach((key, index) => recipeSearch.elements[key].addEventListener('change', () => { ++recipeRequest; recipeOriginal = null; recipeDetail.hidden = true; recipeMessage.textContent = ''; for (let i = index + 1; i < recipeKeys.length; i++) options(recipeSearch.elements[recipeKeys[i]], [], '選択してください'); if (index + 1 < recipeKeys.length && recipeSearch.elements[key].value) recipeOptions(index + 1); }));
+recipeKeys.forEach((key, index) => recipeSearch.elements[key].addEventListener('change', () => { ++recipeRequest; recipeOriginal = null; recipeDetail.hidden = true; recipeCount.textContent = ''; recipeMessage.textContent = ''; for (let i = index + 1; i < recipeKeys.length; i++) options(recipeSearch.elements[recipeKeys[i]], [], '選択してください'); if (index + 1 < recipeKeys.length && recipeSearch.elements[key].value) recipeOptions(index + 1); }));
 recipeSearch.addEventListener('submit', async event => {
-  event.preventDefault(); const request = ++recipeRequest; recipeOriginal = null; recipeDetail.hidden = true; recipeMessage.textContent = '読み込み中…';
+  event.preventDefault(); const request = ++recipeRequest; recipeOriginal = null; recipeDetail.hidden = true; recipeCount.textContent = ''; recipeMessage.textContent = '読み込み中…';
   const params = new URLSearchParams(Object.fromEntries(['sb_id','wp_id','recipe_id'].map(key => [key, recipeSearch.elements[key].value])));
   try {
     const response = await fetch('/api/recipes/detail?' + params); if (!response.ok) throw new Error(await response.text()); const data = await response.json(); if (request !== recipeRequest) return; recipeOriginal = data.recipe;
@@ -96,7 +96,7 @@ recipeSearch.addEventListener('submit', async event => {
     recipeEdit.querySelector('button').disabled = currentIdentity.user.save_authority_flag !== 1;
     document.querySelector('#recipe-update-info').textContent = `更新者: ${data.recipe.update_user_name || '—'}　更新日時: ${data.recipe.update_time || '—'}`;
     for (const [selector, items, keys] of [['#recipe-materials',data.materials,['number','code','value']], ['#recipe-powers',data.powers,['number','value']]]) { const tbody = document.querySelector(selector); tbody.replaceChildren(); for (const item of items) { const tr = document.createElement('tr'); for (const key of keys) cell(tr, item[key]); tbody.append(tr); } }
-    recipeDetail.hidden = false; recipeMessage.textContent = '';
+    recipeCount.textContent = '1 件'; recipeDetail.hidden = false; recipeMessage.textContent = '';
   } catch (error) { if (request === recipeRequest) recipeMessage.textContent = error.message || '検索できませんでした。'; }
 });
 recipeEdit.addEventListener('submit', async event => {

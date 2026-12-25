@@ -265,6 +265,10 @@ form.addEventListener('submit', event => {
   for (const [key, value] of new FormData(form)) if (value !== '') activeFilters.append(key, value);
   search();
 });
+form.addEventListener('change', () => {
+  ++requestId; rows.replaceChildren(); count.textContent = ''; page.textContent = ''; message.textContent = '';
+  prev.disabled = true; next.disabled = true; wpBatchItems = [];
+});
 form.addEventListener('reset', () => { offset = 0; activeFilters = new URLSearchParams(); search(); });
 prev.addEventListener('click', () => { offset = Math.max(0, offset - 100); search(); });
 next.addEventListener('click', () => { offset += 100; search(); });

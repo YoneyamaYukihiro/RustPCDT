@@ -1,8 +1,8 @@
 // 製造設定画面の検索条件、一覧、保存操作を管理する。
 const productionPages = {
-  leadtimelist: { name: 'LeadTimeList', form: document.querySelector('#lead-list-form'), rows: document.querySelector('#lead-list-rows'), message: document.querySelector('#lead-list-message') },
-  leadtimesetting: { name: 'LeadTimeSetting', form: document.querySelector('#lead-setting-form'), rows: document.querySelector('#lead-setting-rows'), message: document.querySelector('#lead-setting-message'), save: document.querySelector('#lead-save'), excelExport: document.querySelector('#lead-excel-export'), excelFile: document.querySelector('#lead-excel-file') },
-  wfforecastmaster: { name: 'WfForecastMaster', form: document.querySelector('#forecast-form'), rows: document.querySelector('#forecast-rows'), message: document.querySelector('#forecast-message'), save: document.querySelector('#forecast-save'), excelExport: document.querySelector('#forecast-excel-export'), excelFile: document.querySelector('#forecast-excel-file') }
+  leadtimelist: { name: 'LeadTimeList', form: document.querySelector('#lead-list-form'), rows: document.querySelector('#lead-list-rows'), message: document.querySelector('#lead-list-message'), count: document.querySelector('#lead-list-count') },
+  leadtimesetting: { name: 'LeadTimeSetting', form: document.querySelector('#lead-setting-form'), rows: document.querySelector('#lead-setting-rows'), message: document.querySelector('#lead-setting-message'), count: document.querySelector('#lead-setting-count'), save: document.querySelector('#lead-save'), excelExport: document.querySelector('#lead-excel-export'), excelFile: document.querySelector('#lead-excel-file') },
+  wfforecastmaster: { name: 'WfForecastMaster', form: document.querySelector('#forecast-form'), rows: document.querySelector('#forecast-rows'), message: document.querySelector('#forecast-message'), count: document.querySelector('#forecast-count'), save: document.querySelector('#forecast-save'), excelExport: document.querySelector('#forecast-excel-export'), excelFile: document.querySelector('#forecast-excel-file') }
 };
 // 選択肢の表示名だけを変換し、送信値には既存 DB の ID を使う。
 const processNames = { '0A0': '共通', '0B0': 'Facility', '1A0': '基板', '2A0': '組立', '3A0': '防湿ALD', 'B120': '基板', 'B220': '組立' };
@@ -17,7 +17,7 @@ function options(select, values, placeholder, names = null) {
   }
 }
 // 条件変更時に既存結果を破棄し、処理中の古い応答を無効にする。
-function clearProduction(p) { p.sequence = (p.sequence || 0) + 1; p.rows.replaceChildren(); p.loaded = null; p.message.textContent = ''; if (p.save) p.save.disabled = true; if (p.excelExport) { p.excelExport.disabled = true; p.excelFile.disabled = true; p.excelFile.value = ''; } }
+function clearProduction(p) { p.sequence = (p.sequence || 0) + 1; p.rows.replaceChildren(); p.loaded = null; p.message.textContent = ''; p.count.textContent = ''; if(p.name==='LeadTimeSetting')document.querySelector('#lead-total').textContent=''; if (p.save) p.save.disabled = true; if (p.excelExport) { p.excelExport.disabled = true; p.excelFile.disabled = true; p.excelFile.value = ''; } }
 function setProductionBusy(p, busy) {
   for (const element of p.form.querySelectorAll('input, select, button')) element.disabled = busy;
   for (const element of p.rows.querySelectorAll('input')) element.disabled = busy || currentIdentity.user.save_authority_flag !== 1;
@@ -55,7 +55,7 @@ for (const [path, p] of Object.entries(productionPages)) {
       const response = await fetch('/api/production/' + endpoint + '?' + new URLSearchParams(filter));
       if (!response.ok) throw new Error(await response.text() || '検索できませんでした。');
       const data = await response.json(); if (sequence !== p.sequence) return;
-      p.loaded = {filter, data}; p.message.textContent = data.length ? `${data.length} 件` : '該当するデータはありません。';
+      p.loaded = {filter, data}; p.count.textContent = `${data.length} 件`; p.message.textContent = data.length ? '' : '該当するデータはありません。';
       if (path === 'leadtimelist') renderLeadList(p, data); else if (path === 'leadtimesetting') renderLeadSetting(p, data); else renderForecast(p, data);
       if (p.save) p.save.disabled = !data.length || currentIdentity.user.save_authority_flag !== 1;
       if (p.excelExport) { p.excelExport.disabled = !data.length; p.excelFile.disabled = !data.length || currentIdentity.user.save_authority_flag !== 1; }
@@ -75,7 +75,7 @@ function renderLeadSetting(p, data) {
     for (const value of [r.raw_hours, r.x_factor]) { const td = document.createElement('td'), input = document.createElement('input'); input.type = 'number'; input.step = 'any'; input.min = '0'; input.value = value ?? ''; input.disabled = currentIdentity.user.save_authority_flag !== 1; input.addEventListener('input', recalc); td.append(input); tr.append(td); }
     cell(tr, '').className = 'product'; cell(tr, r.update_user_name); cell(tr, r.update_time); p.rows.append(tr);
   }
-  recalc();
+  if(data.length)recalc(); else total.textContent='';
 }
 productionPages.leadtimesetting.save.addEventListener('click', async () => {
   const p = productionPages.leadtimesetting; if (!p.loaded || !p.form.reportValidity()) return;
