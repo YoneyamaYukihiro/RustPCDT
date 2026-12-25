@@ -42,7 +42,7 @@ function renderMenu(menus) {
     if (enabled && !children.length) { label.href = '#'+path; label.addEventListener('click', event => { event.preventDefault(); openPage(path); }); }
     else if (!children.length) { label.className = 'unavailable'; label.title = '移植準備中'; label.append('（準備中）'); }
     item.append(label); container.append(item);
-    if (path === 'production-gantt' && enabled && !children.length) { const equipment = document.createElement('a'); equipment.href = '#equipment-gantt'; equipment.textContent = '装置ガントチャート'; equipment.addEventListener('click', event => { event.preventDefault(); openPage('equipment-gantt'); }); container.append(equipment); }
+    if (path === 'production-gantt' && enabled && !children.length) { for (const [target,title] of [['equipment-gantt','装置ガントチャート'],['equipment-utilization','装置稼働状況']]) { const link=document.createElement('a'); link.href='#'+target; link.textContent=title; link.addEventListener('click',event=>{event.preventDefault();openPage(target);}); container.append(link); } }
     for (const child of children) add(child, item);
   }
   for (const menu of menus) if (!menu.parent_menu_id || !ids.has(menu.parent_menu_id)) add(menu, nav);
@@ -68,6 +68,7 @@ function renderHome(identity) {
       link.addEventListener('click', event => { event.preventDefault(); openPage(path); }); links.append(link);
     }
     if (available.some(menu => menu.path.replace(/^\/+|\/+$/g, '').toLowerCase() === 'production-gantt')) { const link=document.createElement('a'); link.href='#equipment-gantt'; link.textContent='装置ガントチャート'; const arrow=document.createElement('span'); arrow.textContent='→'; arrow.setAttribute('aria-hidden','true'); link.append(arrow); link.addEventListener('click',event=>{event.preventDefault();openPage('equipment-gantt');}); links.append(link); }
+    if (available.some(menu => menu.path.replace(/^\/+|\/+$/g, '').toLowerCase() === 'production-gantt')) { const link=document.createElement('a'); link.href='#equipment-utilization'; link.textContent='装置稼働状況'; const arrow=document.createElement('span'); arrow.textContent='→'; arrow.setAttribute('aria-hidden','true'); link.append(arrow); link.addEventListener('click',event=>{event.preventDefault();openPage('equipment-utilization');}); links.append(link); }
     section.append(title, description, links); sections.append(section);
   }
   document.querySelector('#home-empty').hidden = sections.children.length !== 0;
@@ -80,7 +81,7 @@ function showApp(identity) {
   renderHome(identity);
   openPage('home');
 }
-function openPage(path) {
+function openPage(path, parameters = null) {
   // SPA の画面切替は URL 遷移を伴わないため、画面表示をサーバーに通知する。
   fetch('/api/page-view', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({page:path})}).catch(() => {});
   document.querySelector('#no-page').hidden = true;
@@ -92,10 +93,11 @@ function openPage(path) {
   document.querySelector('#pd-process-view').hidden = path !== 'pdrawprocesstime';
   document.querySelector('#gantt-view').hidden = path !== 'production-gantt';
   document.querySelector('#equipment-gantt-view').hidden = path !== 'equipment-gantt';
+  document.querySelector('#equipment-utilization-view').hidden = path !== 'equipment-utilization';
   document.querySelector('#power-usage-view').hidden = path !== 'powerusage';
   document.querySelector('#process-time-stats-view').hidden = path !== 'processtimestats';
   if (path === 'home') return;
-  if (path === 'processtimestats') openProcessTimeStats(); else if (path === 'powerusage') openPowerUsage(); else if (path === 'equipment-gantt') openEquipmentGantt(); else if (path === 'production-gantt') openGantt(); else if (path === 'pdrawprocesstime') openPdProcess(); else if (path === 'wpprocesstime') openWpProcess(); else if (path === 'opprocesstime') openOpProcess(); else if (path === 'costpd') openProductCost(); else if (path === 'wpmaster') { form.reset(); openWp(); } else if (path === 'paymentucplusmaster') openUnitPrice(); else if (path === 'rolemaster') { resetRole(); loadRoles(); } else if (path === 'usermaster') { resetUser(); loadUsers(); } else if (path === 'menumaster') { resetMenu(); loadMenus(); } else if (path === 'rolemenumaster') loadRoleMenus(); else if (path === 'recipesetting') openRecipe(); else if (['materialcostbudget','materialcostresult','wpmaintebudget'].includes(path)) openCost(path); else openProduction(path);
+  if (path === 'equipment-utilization') openEquipmentUtilization(); else if (path === 'processtimestats') openProcessTimeStats(); else if (path === 'powerusage') openPowerUsage(); else if (path === 'equipment-gantt') openEquipmentGantt(parameters); else if (path === 'production-gantt') openGantt(); else if (path === 'pdrawprocesstime') openPdProcess(); else if (path === 'wpprocesstime') openWpProcess(); else if (path === 'opprocesstime') openOpProcess(); else if (path === 'costpd') openProductCost(); else if (path === 'wpmaster') { form.reset(); openWp(); } else if (path === 'paymentucplusmaster') openUnitPrice(); else if (path === 'rolemaster') { resetRole(); loadRoles(); } else if (path === 'usermaster') { resetUser(); loadUsers(); } else if (path === 'menumaster') { resetMenu(); loadMenus(); } else if (path === 'rolemenumaster') loadRoleMenus(); else if (path === 'recipesetting') openRecipe(); else if (['materialcostbudget','materialcostresult','wpmaintebudget'].includes(path)) openCost(path); else openProduction(path);
 }
 const menuForm = document.querySelector('#menu-form'), menuRows = document.querySelector('#menu-rows'), menuMessage = document.querySelector('#menu-message'), menuDelete = document.querySelector('#menu-delete');
 let editingMenu = null, availableMenus = [];

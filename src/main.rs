@@ -22,6 +22,7 @@ mod pd_process_time;
 mod production_gantt;
 mod power_usage;
 mod process_time_stats;
+mod equipment_utilization;
 
 #[derive(Clone)]
 /// 各ハンドラーで共有する DB 接続プールと、メモリ内セッション。
@@ -97,6 +98,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/power-usage.js", get(power_usage_js))
         .route("/api/production-gantt/equipment-choices", get(production_gantt::equipment_choices))
         .route("/api/production-gantt/equipment", get(production_gantt::equipment_records))
+        .route("/api/equipment-utilization", get(equipment_utilization::calculate))
+        .route("/api/equipment-utilization/choices", get(equipment_utilization::choices))
+        .route("/equipment-utilization.js", get(equipment_utilization_js))
         .route("/production-gantt.js", get(production_gantt_js))
         .route("/equipment-gantt.js", get(equipment_gantt_js))
         .route("/api/pd-process-time", get(pd_process_time::calculate))
@@ -175,6 +179,7 @@ async fn page_view(State(state): State<AppState>, headers: HeaderMap, Json(input
         "production-gantt" => (Some("production-gantt"), "生産ガントチャート"),
         "powerusage" => (Some("PowerUsage"), "用力設定"),
         "equipment-gantt" => (Some("production-gantt"), "装置ガントチャート"),
+        "equipment-utilization" => (Some("production-gantt"), "装置稼働状況"),
         "leadtimesetting" => (Some("LeadTimeSetting"), "リードタイム設定"),
         "wfforecastmaster" => (Some("WfForecastMaster"), "Wafer投入数設定"),
         "materialcostbudget" => (Some("MaterialCostBudget"), "材料コスト集計（予定）"),
@@ -201,6 +206,7 @@ async fn wp_process_time_js() -> impl IntoResponse { ([(header::CONTENT_TYPE, "t
 async fn pd_process_time_js() -> impl IntoResponse { ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8")], include_str!("../static/pd-process-time.js")) }
 async fn production_gantt_js() -> impl IntoResponse { ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8")], include_str!("../static/production-gantt.js")) }
 async fn equipment_gantt_js() -> impl IntoResponse { ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8")], include_str!("../static/equipment-gantt.js")) }
+async fn equipment_utilization_js() -> impl IntoResponse { ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8")], include_str!("../static/equipment-utilization.js")) }
 async fn power_usage_js() -> impl IntoResponse { ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8")], include_str!("../static/power-usage.js")) }
 async fn process_time_stats_js() -> impl IntoResponse { ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8")], include_str!("../static/process-time-stats.js")) }
 async fn js() -> impl IntoResponse { ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8")], include_str!("../static/app.js")) }

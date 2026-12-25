@@ -3,7 +3,27 @@ const equipmentGanttForm=document.querySelector('#equipment-gantt-form'),equipme
 let equipmentGanttChoices=[],equipmentGanttRequest=0,equipmentGanttData=null;
 function clearEquipmentGantt(){++equipmentGanttRequest;equipmentGanttData=null;equipmentGanttMessage.textContent='';equipmentGanttCount.textContent='';equipmentGanttSummary.textContent='';equipmentGanttChart.replaceChildren();equipmentGanttDetails.replaceChildren();}
 function equipmentGanttOptions(level){const f=equipmentGanttForm.elements,items=equipmentGanttChoices.filter(c=>(level<1||c.line_id===f.line_id.value)&&(level<2||c.sb_id===f.sb_id.value));if(level===0)options(f.line_id,items.map(c=>c.line_id),'選択してください',lineNames);if(level===1)options(f.sb_id,items.map(c=>c.sb_id),'選択してください',processNames);if(level===2){const names=Object.fromEntries(items.map(c=>[c.wp_id,c.wp_name?.trim()||c.wp_id]));options(f.wp_id,items.map(c=>c.wp_id),'選択してください',names);}}
-async function openEquipmentGantt(){clearEquipmentGantt();equipmentGanttForm.reset();equipmentGanttChoices=[];for(const k of ['line_id','sb_id','wp_id'])options(equipmentGanttForm.elements[k],[],'選択してください');const end=new Date(),start=new Date(end);start.setDate(start.getDate()-6);const format=d=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');equipmentGanttForm.elements.start_date.value=format(start);equipmentGanttForm.elements.end_date.value=format(end);equipmentGanttZoom.value='1';const request=equipmentGanttRequest;try{const r=await fetch('/api/production-gantt/equipment-choices');if(!r.ok)throw new Error(await r.text());const rows=await r.json();if(request!==equipmentGanttRequest)return;equipmentGanttChoices=rows;equipmentGanttOptions(0);}catch(error){if(request===equipmentGanttRequest)equipmentGanttMessage.textContent=error.message||'検索条件を取得できませんでした。';}}
+async function openEquipmentGantt(initial=null){
+  clearEquipmentGantt();equipmentGanttForm.reset();equipmentGanttChoices=[];
+  const f=equipmentGanttForm.elements;
+  for(const k of ['line_id','sb_id','wp_id'])options(f[k],[],'選択してください');
+  const end=new Date(),start=new Date(end);start.setDate(start.getDate()-6);
+  const format=d=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
+  f.start_date.value=format(start);f.end_date.value=format(end);equipmentGanttZoom.value='1';
+  const request=equipmentGanttRequest;
+  try{
+    const r=await fetch('/api/production-gantt/equipment-choices');if(!r.ok)throw new Error(await r.text());
+    const rows=await r.json();if(request!==equipmentGanttRequest||document.querySelector('#equipment-gantt-view').hidden)return;
+    equipmentGanttChoices=rows;equipmentGanttOptions(0);
+    if(initial){
+      if(!rows.some(c=>c.line_id===initial.line_id&&c.sb_id===initial.sb_id&&c.wp_id===initial.wp_id))throw new Error('指定された装置が見つかりません。検索条件を選び直してください。');
+      f.line_id.value=initial.line_id;equipmentGanttOptions(1);
+      f.sb_id.value=initial.sb_id;equipmentGanttOptions(2);
+      f.wp_id.value=initial.wp_id;f.start_date.value=initial.start_date;f.end_date.value=initial.end_date;
+      if(equipmentGanttForm.reportValidity())equipmentGanttForm.requestSubmit();
+    }
+  }catch(error){if(request===equipmentGanttRequest)equipmentGanttMessage.textContent=error.message||'検索条件を取得できませんでした。';}
+}
 for(const [key,level] of [['line_id',1],['sb_id',2]])equipmentGanttForm.elements[key].addEventListener('change',()=>{clearEquipmentGantt();if(level===1)options(equipmentGanttForm.elements.wp_id,[],'選択してください');equipmentGanttOptions(level);});
 for(const key of ['wp_id','start_date','end_date'])equipmentGanttForm.elements[key].addEventListener('change',clearEquipmentGantt);
 equipmentGanttZoom.addEventListener('change',()=>{if(equipmentGanttData)drawEquipmentGantt(equipmentGanttData);});
